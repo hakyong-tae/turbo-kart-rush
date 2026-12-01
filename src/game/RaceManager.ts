@@ -692,7 +692,8 @@ export class RaceManager {
     tr.stuckTimer = 0;
     tr.wrongWayTimer = 0;
     s.wrongWay = false;
-    kart.setFrozen(true);
+    // Held for the rescue, not on a grid: the throttle charges nothing here (CGQA-75).
+    kart.setFrozen(true, false);
     tr.rescue = {
       t: 0,
       from: s.position.clone(),
@@ -755,7 +756,7 @@ export class RaceManager {
     tr.voidTimer = 0;
     tr.stuckTimer = 0;
     tr.respawnCount++;
-    kart.setFrozen(true);
+    kart.setFrozen(true, false);
     tr.respawnFreeze = RESPAWN_FREEZE_SECONDS;
     events.emit('kart:rescueEnd', { kartId: s.id });
     events.emit('kart:respawn', { kartId: s.id, position: r.to.clone() });
