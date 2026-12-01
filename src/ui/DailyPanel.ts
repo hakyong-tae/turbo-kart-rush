@@ -19,7 +19,7 @@ import { fetchDailyTop, type DailyTop } from '../verse8/server';
 import { badgeElement } from './badges';
 import { unpackCosmetics } from '../core/cosmetics';
 import { button, el, setButtonContent, TextField } from './dom';
-import { ensureKartThumbnails, getKartThumbnail, getLookThumbnail } from './kartThumbnails';
+import { ensureKartThumbnails, getKartThumbnail, getLookThumbnail, getRowThumbnail } from './kartThumbnails';
 
 type LocaleKey = Parameters<typeof t>[0];
 const tk = (key: string): string => t(key as LocaleKey);
@@ -211,19 +211,17 @@ export class DailyPanel {
       const line = el('div', 'daily-row', undefined, this.table);
       if (top.myRank === i + 1) line.classList.add('you');
       el('span', 'daily-rank', String(i + 1), line);
+      // Every row has its kart: the look it was raced in, or the stock look (CGQA-71).
       const kart = this.characters.find((c) => c.id === row.characterId);
-      const look = getLookThumbnail(row.characterId, row.cos, kart);
-      if (look) {
-        const img = el('img', 'daily-thumb', undefined, line);
-        img.src = look;
-        img.alt = kart?.name ?? row.characterId;
-      } else {
-        el('span', 'daily-thumb', undefined, line);
-      }
+      const picture = getRowThumbnail(row.characterId, row.cos, kart);
+      const img = el('img', 'daily-thumb', undefined, line);
+      img.alt = kart?.name ?? row.characterId;
+      if (picture) img.src = picture;
       const name = el('span', 'daily-name', undefined, line);
       const badge = badgeElement(unpackCosmetics(row.cos).badge);
       if (badge) name.appendChild(badge);
       name.appendChild(document.createTextNode(row.name));
+      el('span', 'daily-kart-label', kart?.name ?? row.characterId, line);
       el('span', 'daily-time', formatRaceTime(row.timeMs / 1000), line);
     });
   }

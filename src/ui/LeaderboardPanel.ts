@@ -8,10 +8,10 @@ import type { StringKey } from '../core/i18n';
 import { formatRaceTime } from '../core/math';
 import { getEntitlements } from '../verse8/entitlements';
 import { inVerse8Host } from '../verse8/embed';
-import { fetchTopTimes, type SubmitResult } from '../verse8/server';
+import { fetchTopTimes, type SubmitResult, type TopTimes } from '../verse8/server';
 import { unpackCosmetics } from '../core/cosmetics';
 import { badgeElement } from './badges';
-import { getLookThumbnail } from './kartThumbnails';
+import { getRowThumbnail } from './kartThumbnails';
 import { button, centerInRow, el, TextField } from './dom';
 import { icon } from './icons';
 
@@ -110,6 +110,35 @@ export class LeaderboardPanel {
     this.onClose?.();
   }
 
+  /**
+   * The table's rows. Every row has its kart's picture, in the look the time was set with or the
+   * stock look when the record has none, so every row is one height (CGQA-71).
+   */
+  private renderRows(top: TopTimes, myName: string): void {
+    this.table.replaceChildren();
+    top.rows.forEach((row, i) => {
+      const line = el('div', 'lb-row', undefined, this.table);
+      const isMe = top.myRank === i + 1 && (myName === '' || row.name === myName || row.timeMs === top.myBest);
+      if (isMe) line.classList.add('you');
+      el('span', 'lb-cell lb-rank', String(i + 1), line);
+      const nameCell = el('span', 'lb-cell lb-name', undefined, line);
+      const badge = badgeElement(unpackCosmetics(row.cos).badge);
+      if (badge) nameCell.appendChild(badge);
+      nameCell.appendChild(document.createTextNode(row.name));
+      el('span', 'lb-cell lb-time', formatRaceTime(row.timeMs / 1000), line);
+      const kart = this.characters.find((c) => c.id === row.characterId);
+      const kartCell = el('span', 'lb-cell lb-kart', undefined, line);
+      // The kart this time was actually set with, garage look and all: the record board is the
+      // one place a stranger sees what you built.
+      const picture = getRowThumbnail(row.characterId, row.cos, kart);
+      const img = el('img', 'lb-kart-thumb', undefined, kartCell);
+      img.alt = kart ? kart.name : row.characterId;
+      if (picture) img.src = picture;
+      el('span', 'lb-kart-name', kart ? kart.name : row.characterId, kartCell);
+      el('span', 'lb-cell lb-diff', t(`diff.${row.difficulty}` as StringKey), line);
+    });
+  }
+
   private async load(trackId: string, submit: SubmitResult | null = null): Promise<void> {
     this.trackId = trackId;
     this.tabs.forEach((b, i) => b.classList.toggle('selected', this.tracks[i].id === trackId));
@@ -136,31 +165,7 @@ export class LeaderboardPanel {
       return;
     }
     this.status.set(top.rows.length === 0 ? t('lb.empty') : '');
-    const myName = getEntitlements().nickname;
-    top.rows.forEach((row, i) => {
-      const line = el('div', 'lb-row', undefined, this.table);
-      const isMe = top.myRank === i + 1 && (myName === '' || row.name === myName || row.timeMs === top.myBest);
-      if (isMe) line.classList.add('you');
-      el('span', 'lb-cell lb-rank', String(i + 1), line);
-      const nameCell = el('span', 'lb-cell lb-name', undefined, line);
-      const badge = badgeElement(unpackCosmetics(row.cos).badge);
-      if (badge) nameCell.appendChild(badge);
-      nameCell.appendChild(document.createTextNode(row.name));
-      el('span', 'lb-cell lb-time', formatRaceTime(row.timeMs / 1000), line);
-      const kart = this.characters.find((c) => c.id === row.characterId);
-      const kartCell = el('span', 'lb-cell lb-kart', undefined, line);
-      // The kart this time was actually set with, garage look and all: the record board is the
-      // one place a stranger sees what you built.
-      const look = getLookThumbnail(row.characterId, row.cos, kart);
-      if (look) {
-        const img = el('img', 'lb-kart-thumb', undefined, kartCell);
-        img.src = look;
-        img.alt = kart ? kart.name : row.characterId;
-        img.loading = 'lazy';
-      }
-      el('span', 'lb-kart-name', kart ? kart.name : row.characterId, kartCell);
-      el('span', 'lb-cell lb-diff', t(`diff.${row.difficulty}` as StringKey), line);
-    });
+    this.renderRows(top, getEntitlements().nickname);
     if (submit?.updated && submit.rank) {
       this.mine.set(t('lb.newRank', { rank: submit.rank }));
     } else if (top.myBest !== null && top.myRank !== null) {

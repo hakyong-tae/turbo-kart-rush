@@ -230,3 +230,43 @@
     font-size: 12px;
   }
 }
+
+/* ------------------------------------------- Boards: a kart picture on every row (CGQA-71) */
+/* Records: the kart column is wide enough for the longest racer name beside its picture, so the
+   name is not cut ("Zipp…"), and every row carries a picture, so every row is one height. */
+.lb-row {
+  grid-template-columns: 2.2em minmax(0, 1fr) 6.5em minmax(0, 11.5em) 4.5em;
+  min-height: 39px;
+}
+.lb-kart-thumb {
+  background: transparent;
+}
+/* Narrow: the picture stays, its name and the difficulty make room for the player's name. */
+@media (max-width: 700px) {
+  .lb-row {
+    grid-template-columns: 2em minmax(0, 1fr) 6em 46px;
+  }
+  .lb-cell.lb-kart {
+    display: flex;
+  }
+  .lb-kart-name {
+    display: none;
+  }
+}
+
+/* Daily board: picture, player, the kart's name, time. */
+.daily-row {
+  grid-template-columns: 1.8em 44px minmax(0, 1fr) auto auto;
+  min-height: 34px;
+}
+.daily-kart-label {
+  font-size: 12px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .daily-kart-label {
+    display: none;
+  }
+}
+
