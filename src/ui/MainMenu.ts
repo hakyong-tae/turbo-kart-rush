@@ -246,14 +246,13 @@ export class MainMenu {
     const charHead = el('header', 'select-header', undefined, chars);
     el('h2', 'panel-title', t('menu.chooseRacer'), charHead);
     const charGrid = el('div', 'card-grid char-grid', undefined, chars);
+    // A click (or a tap) picks a racer; NEXT, or Enter, goes on with the pick. The mouse passing
+    // over a card only lights it (CSS :hover). It used to pick it, so the hand on its way down to
+    // NEXT, which sits under the last row, picked whatever it crossed last, and a second click on
+    // a picked card went on by itself (CGQA-72).
     characters.forEach((c, i) => {
       const card = this.buildCharacterCard(c, i);
-      card.addEventListener('pointerenter', () => this.setCharacter(i));
-      card.addEventListener('click', () => {
-        if (this.charIndex === i) this.tryProceed();
-        else this.setCharacter(i, true);
-      });
-      card.addEventListener('dblclick', () => this.tryProceed());
+      card.addEventListener('click', () => this.setCharacter(i, true));
       charGrid.appendChild(card);
       this.charCards.push(card);
     });
