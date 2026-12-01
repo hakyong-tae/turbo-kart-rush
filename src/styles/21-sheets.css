@@ -270,3 +270,28 @@
   }
 }
 
+
+/* The daily panel keeps its buttons in view: the start button is now the way into the run, so
+   on a short screen it is the kart row and the board that scroll, not the whole panel. */
+.daily-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.daily-panel > * {
+  flex: none;
+}
+/* The karts are what is picked here: two rows of them stay before the board takes any room. */
+.daily-panel > .daily-karts {
+  flex: 0 1 auto;
+  min-height: 100px;
+  overflow-y: auto;
+}
+.daily-panel > .daily-board {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.daily-panel > .actions {
+  padding-top: 8px;
+}
