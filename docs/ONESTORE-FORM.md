@@ -54,7 +54,7 @@ EN: Title screen → gear icon (top right) → Settings → "Language" KO/EN tog
 
 ## 4. 계정 저장 / Account-saved progress
 
-KO: 닉네임, 프리미엄 카트 이용권(광고 보상 잔여 횟수), 차고 해금 구매 여부, 차고에서 저장한 카트 외형, 트랙별 최고 기록이 모두 Verse8 서버(유저 스테이트 + `tkr_times` 컬렉션)에 계정 단위로 저장됩니다. 다른 기기에서 같은 계정으로 접속하면 기록 화면(🏆 기록 → 트랙 탭)과 레이스 결과 화면의 "내 기록 · N위" 배너에 동일한 최고 기록이 표시됩니다.
+KO: 닉네임, 프리미엄 카트 이용권(광고 보상 잔여 횟수), 차고 패스 구매 여부, 차고에서 저장한 카트 외형, 트랙별 최고 기록이 모두 Verse8 서버(유저 스테이트 + `tkr_times` 컬렉션)에 계정 단위로 저장됩니다. 다른 기기에서 같은 계정으로 접속하면 기록 화면(🏆 기록 → 트랙 탭)과 레이스 결과 화면의 "내 기록 · N위" 배너에 동일한 최고 기록이 표시됩니다.
 EN: Nickname, remaining premium-kart passes (rewarded-ad grants), the all-karts unlock purchase and per-track best times are stored per account on the Verse8 server (user state + the `tkr_times` collection). Signing in on another device shows the same personal best in the Records panel (🏆 → track tab) and in the "your best · rank" banner on the results screen.
 
 근거: `server.js` `submitTime/getTopTimes`(계정당 트랙별 1건, 더 빠를 때만 갱신), `getMyEntitlements()` → `{premium, premiumRaces, nickname, cos}`, `setCosmetics(packed)`(차고 외형); 클라 `src/verse8/entitlements.ts`는 캐시일 뿐 서버가 진실.
@@ -64,7 +64,7 @@ EN: Nickname, remaining premium-kart passes (rewarded-ad grants), the all-karts 
 **구성 (What is monetized)**
 - 전면 광고(interstitial): **없음** — 의도적 결정. ※ 폼이 "인게임 광고 필수"를 요구한다면 리워드 광고가 이를 충족하는지 원스토어/Verse8 담당자에게 확인 필요. 필요 시 결과 화면 진입 시 전면 광고 1회(`@verse8/ads showInterstitial`)를 추가하는 옵션은 열려 있음.
 - 리워드 광고(opt-in): placement **`rewarded_premium_kart`**. 잠긴 프리미엄 카트(Fennec Flash · Boulder Bram · Big Rig Rosa) 카드 → 잠금 시트 → "광고 보고 3회 이용".
-- VX 결제: 상품 **`premium-garage`**, **100 VX**, 비소모(non-consumable), Lifetime Limit 1 → 차고의 유료 꾸미기 항목(라이버리 32종·언더글로우 6종·트레일 10종·배기 화염 8종·휠 4종·엔진음 5종)과 프리미엄 카트 3종 영구 해금(게임 내 표기 "차고 해금 · 100 VX"). 도색(색상)은 무료.
+- VX 결제: 상품 **`premium-garage`**, **100 VX**, 비소모(non-consumable), Lifetime Limit 1 → 프리미엄 카트 7종과 코인으로 파는 꾸미기 73종(라이버리 32·언더글로우 6·트레일 10·배기 화염 8·휠 4·엔진음 5·엠블럼 8) 영구 해금, 레벨·출석 보상과 코인 전용 14종은 제외(게임 내 표기 "차고 패스 · 100 VX", 차고에서 이 구성을 시트로 보여 준 뒤 결제). 도색(색상)은 무료.
 
 KO: 강제 전면 광고 없음. 프리미엄 카트 3종은 (1) 선택형 리워드 광고 시청 시 3레이스 이용권, 또는 (2) 100 VX 1회 구매로 영구 해금. 그 외 모든 콘텐츠(레이서 5종·서킷 6개·온라인·리더보드)는 무료.
 EN: No forced interstitials. Three premium karts are unlocked either by (1) an opt-in rewarded ad granting 3 races, or (2) a one-time 100 VX purchase for permanent access. Everything else (5 karts, 6 circuits, online, leaderboards) is free.
@@ -76,8 +76,8 @@ EN: Each completed rewarded ad grants +3 premium-kart races (up to 9 unused, max
 **광고 타임아웃 120초 (120 s ad timeout)** — 적용됨: `src/verse8/ads.ts` `showRewarded({ placementId, timeoutMs: 120_000 })`.
 
 **VX 결제 동작·계정 저장 (VX checkout works and is saved to the account)**
-KO: 잠금 시트나 차고의 "차고 해금 · 100 VX" → VXShop 결제창 → 결제 완료 시 서버 `$onItemPurchased('premium-garage')`가 유저 스테이트 `premium=true`를 기록하고 클라이언트가 즉시 권한을 갱신해 잠금 배지가 사라집니다. 재접속·다른 기기에서도 서버 값으로 복원됩니다.
-EN: "Unlock garage · 100 VX" in the lock sheet or the garage opens VXShop checkout; on success the server hook `$onItemPurchased('premium-garage')` writes `premium=true` to the user state and the client refreshes entitlements immediately. The unlock is restored from the server on any device.
+KO: 잠금 시트의 "차고 패스 · 100 VX", 또는 차고의 "차고 패스 · 100 VX" → 패스 구성 시트의 "차고 패스 구매 · 100 VX" → VXShop 결제창 → 결제 완료 시 서버 `$onItemPurchased('premium-garage')`가 유저 스테이트 `premium=true`를 기록하고 클라이언트가 즉시 권한을 갱신해 잠금 배지가 사라집니다. 재접속·다른 기기에서도 서버 값으로 복원됩니다.
+EN: "Garage pass · 100 VX" in the lock sheet, or in the garage followed by "Buy garage pass · 100 VX" on the sheet that lists what the pass holds, opens VXShop checkout; on success the server hook `$onItemPurchased('premium-garage')` writes `premium=true` to the user state and the client refreshes entitlements immediately. The unlock is restored from the server on any device.
 
 ## 6. 확률형 아이템 / Probability items
 

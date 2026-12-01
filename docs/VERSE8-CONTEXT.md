@@ -26,7 +26,7 @@ npm run build       # dist/ ; grep -c '"@agent8/gameserver' dist/assets/*.js →
 ```
 
 ## 4. 크리에이터 콘솔 체크리스트
-- VXShop 상품: id **`premium-garage`**, 100 VX, 비소모(non-consumable), Lifetime Limit 1. 게임 내 표기 "차고 해금 · 100 VX" — 차고의 유료 항목(라이버리·언더글로우·트레일·배기 화염·휠·엔진음)과 프리미엄 카트 3종 영구 해금. 구 id `remove-ads`는 폐기(구매자 0명)이나 서버는 계속 인정.
+- VXShop 상품: id **`premium-garage`**, 100 VX, 비소모(non-consumable), Lifetime Limit 1. 게임 내 표기 "차고 패스 · 100 VX"(26-12-01 통일, 전에는 차고에서만 "차고 해금"). 차고의 버튼은 먼저 구성 시트(`src/ui/garage/PassSheet.ts`, 개수는 `passContents.ts`가 서버 표에서 셈)를 보여 주고 그 시트의 구매 버튼이 결제창을 연다 — 차고의 유료 항목(라이버리·언더글로우·트레일·배기 화염·휠·엔진음)과 프리미엄 카트 3종 영구 해금. 구 id `remove-ads`는 폐기(구매자 0명)이나 서버는 계속 인정.
 - 광고 placement(전부 리워드, 전면 광고 없음): **`rewarded_premium_kart`**(프리미엄 카트 3회권), **`rewarded_double_coins`**(레이스 코인 2배, 하루 5회), **`rewarded_streak_recover`**(끊긴 출석 이어가기), **`rewarded_mission_swap`**(미션 교체, 하루 1회). 뒤의 셋은 진행 시스템에서 추가 — 콘솔에 등록해야 한다.
 - 서버 함수 배포 확인: `ping`, `submitTime`, `getTopTimes`, `getMyEntitlements`, `grantPremiumRaces`, `consumePremiumRace`, `setNickname`, `$onItemPurchased`, 진행 시스템 `beginRace`(5번째 인자 = 레이스 종류), `finishRace`, `buyCosmetic`, `buyKart`, `doubleRaceCoins`, `claimAttendance`, `swapMission`. `getMyEntitlements`와 `finishRace`의 응답에 `ladder`가 있어야 한다(없으면 구버전 server.js가 배포된 것).
 

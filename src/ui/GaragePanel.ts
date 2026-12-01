@@ -56,6 +56,7 @@ import { button, el, setButtonContent } from './dom';
 import { icon } from './icons';
 import { GaragePreview } from './garage/GaragePreview';
 import { PurchaseSheet, type PurchaseItem } from './garage/PurchaseSheet';
+import { PassSheet } from './garage/PassSheet';
 import { earnChip, earnCondition, ladderCondition } from './progression/text';
 import { showToast } from './toast';
 
@@ -164,7 +165,8 @@ export class GaragePanel {
 
     const actions = el('div', 'actions garage-actions', undefined, panel);
     // One button, two offers: the pass while browsing, the till once something locked is on the kart.
-    this.unlockBtn = button(t('garage.unlock'), 'garage-unlock', () => (this.tryingOn ? this.openSheet() : this.onUnlock?.()), 'cart');
+    // The pass is shown before it is sold (PassSheet): what it holds was said nowhere in the garage.
+    this.unlockBtn = button(t('garage.unlock'), 'garage-unlock', () => (this.tryingOn ? this.openSheet() : this.openPass()), 'cart');
     actions.appendChild(this.unlockBtn);
     actions.appendChild(button(t('garage.reset'), 'garage-reset', () => this.reset()));
     this.saveBtn = button(t('garage.save'), 'primary garage-save', () => void this.save());
@@ -176,7 +178,7 @@ export class GaragePanel {
 
     this.sheet = new PurchaseSheet(this.rootNode);
     this.sheet.onBuy = (tokens) => this.buy(tokens);
-    this.sheet.onPass = () => this.onUnlock?.();
+    this.sheet.onPass = () => this.openPass();
     this.sheet.onClose = () => this.sheet.hide();
 
     // Entitlements land asynchronously inside the host. When they do — a purchase completing, or
@@ -188,6 +190,8 @@ export class GaragePanel {
       this.syncChrome();
       this.setTab(this.tab);
       if (this.sheet.isVisible) this.refreshSheet();
+      // Bought while it was open: the pass sheet now says it is owned.
+      if (this.passSheet?.isVisible) this.passSheet.show(this.premium);
       if (this.saveOnUnlock && !this.tryingOn) void this.save(true);
     });
   }
@@ -234,6 +238,7 @@ export class GaragePanel {
   hide(): void {
     this.saveOnUnlock = false;
     this.sheet.hide();
+    this.passSheet?.hide();
     this.preview.stop();
     this.rootNode.classList.add('hidden');
     this.visible = false;
@@ -242,8 +247,21 @@ export class GaragePanel {
   handleInput(input: InputState): void {
     if (!this.visible) return;
     if (!input.back) return;
-    if (this.sheet.isVisible) this.sheet.hide();
+    if (this.passSheet?.isVisible) this.passSheet.hide();
+    else if (this.sheet.isVisible) this.sheet.hide();
     else this.close();
+  }
+
+  /** The pass, what it holds and its price. Built when first wanted, and only where it is sold. */
+  private openPass(): void {
+    if (!PLATFORM.vx) return;
+    if (!this.passSheet) {
+      const sheet = new PassSheet(this.rootNode);
+      sheet.onBuy = () => this.onUnlock?.();
+      sheet.onClose = () => sheet.hide();
+      this.passSheet = sheet;
+    }
+    this.passSheet.show(this.premium);
   }
 
   dispose(): void {
@@ -254,6 +272,8 @@ export class GaragePanel {
   }
 
   // -------------------------------------------------------------------------
+
+  private passSheet: PassSheet | null = null;
 
   private get premium(): boolean {
     return getEntitlements().premium;

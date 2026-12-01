@@ -46,7 +46,7 @@ node tools/marketing/graphic.mjs marketing/onestore-kit/_work/keyart/<frame>.png
 - 이번 세트의 선택: 04 = `drift_t5_02772`, 05 = `item_t5_00225`, 06 = `pack_t1_00000`, 08 = `results_t5_p6`, phone-2 = `drift_t4_00258`, phone-3 = `item_t4_00195`, 대표 이미지 배경 = `keyart/t4_00762_6.3.png`
 - 헤드리스 Chromium(Playwright) + Metal ANGLE(프레임당 ~30 ms). `SWIFTSHADER=1`도 동작하지만 1920×1080 한 장에 ~15 s / Headless Chromium with the Metal ANGLE backend; SwiftShader works but is ~500× slower
 - 숨기는 것: 빌드 배지, 로비 버전 줄(빌드 스탬프 포함), 토스트, Vite 오류 오버레이. 로컬에서만 생기는 "순위를 불러오지 못했습니다" 줄(오늘의 도전)과 1280×720에서 카드에 가려 한 글자만 삐져나오는 서킷 선택 헤더도 숨김 / Hidden: build badge, lobby version line, toasts, Vite overlay, the local-only "could not load the board" line, and the track-select header sliver that the card grid covers at 1280×720
-- 차고 스크린샷은 로컬 모의 결제(메모리 내, 실제 결제 아님)로 차고 해금 상태를 만든 뒤 찍어요. / The garage shot unlocks the garage through the local in-memory mock checkout (no real purchase).
+- 차고 스크린샷은 로컬 모의 결제(메모리 내, 실제 결제 아님)로 차고 패스 보유 상태를 만든 뒤 찍어요. / The garage shot unlocks the garage through the local in-memory mock checkout (no real purchase).
 - 작업 파일은 `_work/`(gitignore) / Intermediate files live in `_work/` (gitignored)
 
 규격: 모든 스크린샷 1280×720(16:9), 파일당 1MB 이하(넘으면 JPG). / All screenshots 1280×720 (16:9), ≤1 MB each.

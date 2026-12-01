@@ -42,7 +42,7 @@ An arcade 3D kart racer where drifting charges mini-turbos and every corner is a
 
 ## 결제 · 광고 안내 / Purchases & ads
 
-- 유료 상품 1종 / One paid product: **차고 해금 `premium-garage` · 100 VX**, 비소모성 1회 구매 / non-consumable, one-time
+- 유료 상품 1종 / One paid product: **차고 패스 `premium-garage` · 100 VX**, 비소모성 1회 구매 / non-consumable, one-time
   - 해금 내용: 차고 유료 꾸미기 항목 전체 + 프리미엄 카트 3종(Fennec Flash · Boulder Bram · Big Rig Rosa) 영구 이용 / Unlocks every paid garage cosmetic and permanent use of the 3 premium karts
   - 구매는 서버에 기록되어 다른 기기에서도 복원돼요. / The purchase is recorded on the server and restored on any device.
 - 광고 1종 / One ad placement: **선택형 리워드 광고 `rewarded_premium_kart`** / opt-in rewarded ad

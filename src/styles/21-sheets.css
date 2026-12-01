@@ -145,3 +145,88 @@
 .daily-start:disabled {
   opacity: 0.55;
 }
+
+/* ------------------------------------------------------- Garage pass (garage/PassSheet.ts) */
+.pass-panel {
+  width: min(480px, 100%);
+}
+.pass-lead {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.pass-owned {
+  margin-left: auto;
+}
+.pass-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pass-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  background: var(--asphalt);
+  border-left: 4px solid var(--yellow);
+}
+.pass-line .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--yellow);
+}
+.pass-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pass-main {
+  font-size: 14px;
+  font-weight: 700;
+  word-break: keep-all;
+}
+.pass-sub {
+  font-size: 12px;
+  color: var(--ink-dim);
+  word-break: keep-all;
+}
+.pass-line.excluded {
+  border-left-color: var(--line);
+}
+.pass-line.excluded .icon {
+  color: var(--ink-faint);
+}
+.pass-line.excluded .pass-main {
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+@media (max-height: 480px) {
+  .pass-panel {
+    width: min(620px, 100%);
+  }
+  .pass-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .pass-line {
+    padding: 4px 8px;
+  }
+  .pass-main {
+    font-size: 13px;
+  }
+  .pass-sub {
+    font-size: 11px;
+  }
+  .pass-lead {
+    font-size: 12px;
+  }
+}
