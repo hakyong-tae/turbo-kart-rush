@@ -5,6 +5,9 @@
  * it reads the challenge, shows who has beaten it today, and hands the player a kart that is
  * eligible. Only eligible karts are offered: a class restriction the player can select past is
  * just a rejected race.
+ *
+ * A kart is picked with a click, and the run starts from the start button under the row. It used
+ * to start on the click itself, and there is one run a day (CGQA-73).
  */
 import { dailyChallenge, allowsCharacter, dayKey, type DailyChallenge } from '../core/daily';
 import { t } from '../core/i18n';
@@ -15,7 +18,7 @@ import { canRace } from '../verse8/entitlements';
 import { fetchDailyTop, type DailyTop } from '../verse8/server';
 import { badgeElement } from './badges';
 import { unpackCosmetics } from '../core/cosmetics';
-import { button, el, TextField } from './dom';
+import { button, el, setButtonContent, TextField } from './dom';
 import { ensureKartThumbnails, getKartThumbnail, getLookThumbnail } from './kartThumbnails';
 
 type LocaleKey = Parameters<typeof t>[0];
@@ -32,6 +35,11 @@ export class DailyPanel {
   private readonly status: TextField;
   private readonly kartRow: HTMLElement;
   private readonly table: HTMLElement;
+  private readonly startBtn: HTMLButtonElement;
+  /** The kart picked for today's run; null until one is. Kept across the row's redraws. */
+  private picked: string | null = null;
+  /** The karts the row offers right now, in order, and whether each can be picked. */
+  private offered: { id: string; open: boolean }[] = [];
   private challenge: DailyChallenge;
   private requestSeq = 0;
   private visible = false;
@@ -52,6 +60,8 @@ export class DailyPanel {
     this.table = el('div', 'daily-board', undefined, panel);
     const actions = el('div', 'actions', undefined, panel);
     actions.appendChild(button(t('menu.back'), 'ghost', () => this.close(), 'chevron-left'));
+    this.startBtn = button(t('daily.pick'), 'primary daily-start', () => this.start(), 'flag');
+    actions.appendChild(this.startBtn);
   }
 
   get isVisible(): boolean {
@@ -60,6 +70,7 @@ export class DailyPanel {
 
   show(): void {
     this.challenge = this.today();
+    this.picked = null;
     this.renderChallenge();
     this.rootNode.classList.remove('hidden');
     this.visible = true;
@@ -77,9 +88,22 @@ export class DailyPanel {
     this.visible = false;
   }
 
+  /** Keyboard / gamepad: left / right pick among the karts that can run, confirm starts, back closes. */
   handleInput(input: InputState): void {
     if (!this.visible) return;
-    if (input.back) this.close();
+    if (input.back) {
+      this.close();
+      return;
+    }
+    if (input.menuLeft || input.menuRight) {
+      const open = this.offered.filter((k) => k.open).map((k) => k.id);
+      if (open.length === 0) return;
+      const at = this.picked ? open.indexOf(this.picked) : -1;
+      const next = at < 0 ? (input.menuRight ? 0 : open.length - 1) : (at + (input.menuRight ? 1 : -1) + open.length) % open.length;
+      this.pick(open[next]);
+    } else if (input.confirm) {
+      this.start();
+    }
   }
 
   dispose(): void {
@@ -121,11 +145,37 @@ export class DailyPanel {
         img.alt = ch.name;
       }
       el('span', 'daily-kart-name', ch.name, b);
+      b.dataset.kart = ch.id;
       b.addEventListener('click', () => {
         if (b.disabled) return;
-        this.onStart?.(this.challenge, ch.id);
+        this.pick(ch.id);
       });
     }
+    this.offered = eligible.map((ch) => ({ id: ch.id, open: !used && canRace(ch.id) }));
+    if (this.picked && !this.offered.some((k) => k.id === this.picked && k.open)) this.picked = null;
+    this.syncPick();
+  }
+
+  private pick(id: string): void {
+    this.picked = id;
+    this.syncPick();
+  }
+
+  /** Marks the picked kart and words the start button after it ("pick a kart" until there is one). */
+  private syncPick(): void {
+    for (const b of this.kartRow.querySelectorAll<HTMLButtonElement>('.daily-kart')) {
+      b.classList.toggle('selected', b.dataset.kart === this.picked);
+      b.setAttribute('aria-pressed', String(b.dataset.kart === this.picked));
+    }
+    const ch = this.characters.find((c) => c.id === this.picked);
+    this.startBtn.disabled = !ch;
+    setButtonContent(this.startBtn, ch ? t('daily.start', { name: ch.name.toUpperCase() }) : t('daily.pick'), 'flag');
+  }
+
+  private start(): void {
+    const id = this.picked;
+    if (!id || !this.offered.some((k) => k.id === id && k.open)) return;
+    this.onStart?.(this.challenge, id);
   }
 
   private async refresh(): Promise<void> {

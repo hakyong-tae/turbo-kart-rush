@@ -1,0 +1,147 @@
+/* Sheets added for the QA issues of 2026-12 (CGQA-70, 73): what a Grand Prix is before it starts,
+   and what the garage pass holds before it is bought. Both sit over the screen they open from, on
+   the same 82% scrim as the other sheets, poster style: slanted buttons, flat fills, no rounding. */
+
+/* --------------------------------------------------------------- Grand Prix (CupSheet.ts) */
+.cup-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: rgba(21, 22, 26, 0.82);
+  pointer-events: auto;
+}
+.cup-sheet-panel {
+  --pad-x: 22px;
+  --pad-y: 16px;
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cup-sheet-title {
+  margin: 0;
+}
+.cup-sheet-blurb {
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+.cup-sheet-tracks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 4px 8px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cup-sheet-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 8px 3px 4px;
+  background: var(--asphalt);
+  border-left: 4px solid var(--yellow);
+}
+.cup-sheet-n {
+  flex: none;
+  width: 1.2em;
+  font-family: var(--display);
+  font-style: italic;
+  font-size: 16px;
+  color: var(--yellow);
+  text-align: center;
+}
+.cup-sheet-thumb {
+  flex: none;
+  width: 58px;
+  height: 34px;
+  object-fit: cover;
+}
+.cup-sheet-name {
+  min-width: 0;
+  font-family: var(--display);
+  font-style: italic;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+.cup-sheet-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cup-sheet-rule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.cup-sheet-rule .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--yellow);
+}
+.cup-sheet-best {
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.cup-sheet-panel .actions {
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+@media (max-height: 480px) {
+  .cup-sheet-panel {
+    --pad-x: 16px;
+    --pad-y: 10px;
+    gap: 5px;
+  }
+  .cup-sheet-panel > .panel-kicker {
+    display: none;
+  }
+  .cup-sheet-title {
+    font-size: 22px;
+  }
+  .cup-sheet-tracks {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 3px 6px;
+  }
+  .cup-sheet-thumb {
+    width: 44px;
+    height: 26px;
+  }
+  .cup-sheet-name {
+    font-size: 12px;
+  }
+  .cup-sheet-rule,
+  .cup-sheet-blurb {
+    font-size: 12px;
+  }
+  .cup-sheet-best {
+    font-size: 11px;
+  }
+  .cup-sheet-panel .actions .btn {
+    min-height: 38px;
+  }
+}
+
+/* ------------------------------------------------- Daily challenge: the picked kart, the start */
+.daily-kart.selected {
+  background: var(--panel-hi);
+  box-shadow: inset 0 0 0 2px var(--yellow);
+}
+.screen.daily .actions {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.daily-start:disabled {
+  opacity: 0.55;
+}
