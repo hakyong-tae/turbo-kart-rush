@@ -295,3 +295,25 @@
 .daily-panel > .actions {
   padding-top: 8px;
 }
+
+/* ------------------------------------- A mission on a circuit still shut (CGQA-74) */
+.mission-lock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.mission-lock .icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--red);
+}
+@media (max-height: 480px) {
+  .mission-lock {
+    margin-top: 2px;
+    font-size: 11px;
+  }
+}

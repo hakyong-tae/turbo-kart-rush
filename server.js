@@ -199,7 +199,8 @@ const LEGACY_KEYS = [
 ];
 
 // ── Daily missions ────────────────────────────────────────────────────────────
-// Three a day, one per tier, picked from the date so every player gets the same set. A mission
+// Three a day, one per tier, picked from the date so every player gets the same set (a circuit
+// the account has not opened yet is swapped for one it has, see `missionKey`). A mission
 // with `stat` adds up a counter the client reports (clamped by STAT_CAP); one without counts races
 // that met its condition. `track` and `class` carry a parameter in their key: `track:coral_coast`.
 const MISSIONS = [
@@ -245,21 +246,29 @@ function seedOf(day) {
   return h >>> 0;
 }
 const missionDef = (key) => MISSIONS.find((m) => m.id === String(key).split(':')[0]);
-/** The stored key of a mission: its id, plus the day's circuit or class where it needs one. */
-function missionKey(def, seed) {
+/**
+ * The stored key of a mission: its id, plus the day's circuit or class where it needs one.
+ * `open` is the circuits the account has opened, in picker order (null: all of them). The day's
+ * circuit is the same for everyone who can race it; an account that has not opened it yet gets
+ * one of its own open circuits instead, picked from the same seed. (It used to be asked to finish
+ * a race on a circuit it could not select, CGQA-74.)
+ */
+function missionKey(def, seed, open) {
   if (def.id === 'track') {
     const tracks = [...TRACKS];
-    return 'track:' + tracks[(seed >>> 3) % tracks.length];
+    const pick = tracks[(seed >>> 3) % tracks.length];
+    if (!open || open.length === 0 || open.includes(pick)) return 'track:' + pick;
+    return 'track:' + open[(seed >>> 3) % open.length];
   }
   if (def.id === 'class') return 'class:' + CLASSES[(seed >>> 7) % CLASSES.length];
   return def.id;
 }
-/** Today's three keys, easy to hard. */
-function missionsFor(day) {
+/** Today's three keys, easy to hard. `open` as in `missionKey`. */
+function missionsFor(day, open) {
   const seed = seedOf(day);
   return [0, 1, 2].map((tier) => {
     const pool = MISSIONS.filter((m) => m.tier === tier);
-    return missionKey(pool[(seed >>> (tier * 5)) % pool.length], seed);
+    return missionKey(pool[(seed >>> (tier * 5)) % pool.length], seed, open);
   });
 }
 function dayBefore(day, n) {
@@ -499,6 +508,15 @@ class Server {
     return { last: st.last, n: st.n, total: st.total, claimed, canRecover, next };
   }
 
+  /**
+   * The circuits this account has opened, in picker order, or null when it has them all. Read when
+   * a day's missions are first made, and by a swap: a set already stored is never re-picked.
+   */
+  _openTracks(state) {
+    const view = this._ladView(state);
+    return view.all || view.tracks >= TRACK_ORDER.length ? null : TRACK_ORDER.slice(0, view.tracks);
+  }
+
   /** Today's missions. A stored set from another UTC day (or a malformed one) reads as a new day. */
   _mis(state) {
     const day = todayKey();
@@ -510,7 +528,7 @@ class Server {
     }
     // A new account's first day is the fixed starter set; from the second day on, the date decides.
     const lad = this._lad(state);
-    const ids = !lad.all && lad.day === day ? FIRST_DAY_MISSIONS.slice() : missionsFor(day);
+    const ids = !lad.all && lad.day === day ? FIRST_DAY_MISSIONS.slice() : missionsFor(day, this._openTracks(state));
     return { day, ids, p: [0, 0, 0], done: [false, false, false], bonus: false };
   }
 
@@ -800,7 +818,7 @@ class Server {
     const current = missionDef(mis.ids[i]);
     const pool = MISSIONS.filter((m) => m.tier === current.tier);
     const replacement = pool[(pool.indexOf(current) + 1) % pool.length];
-    mis.ids[i] = missionKey(replacement, seedOf(mis.day));
+    mis.ids[i] = missionKey(replacement, seedOf(mis.day), this._openTracks(s));
     mis.p[i] = 0;
     const day = { ...eco, swaps: eco.swaps + 1 };
     await $global.updateUserState($sender.account, { mis, eco: day });
