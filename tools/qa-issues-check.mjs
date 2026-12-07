@@ -19,6 +19,11 @@
 //   CGQA-74  a mission on a circuit the account has not opened says so, and what opens it
 //   CGQA-75  a respawn with the throttle held shows no start gauge and no stall banner, and builds
 //            no charge; holding it on the grid still does
+//   CGQA-76  Canyon Rally driven a lap by the AI: the road ahead is captured every few seconds (the
+//            mesas used to stand on it), and the kart never stops against rock
+//   CGQA-77  in a real race the player's kart, shrunk and under a star, is pushed into another kart
+//            for three seconds: every kart and the camera stay at real numbers, no frame error,
+//            the picture is not a white screen
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const puppeteer = createRequire('file:///Users/hytae/Downloads/cryzen-downloader/')('puppeteer');
@@ -31,7 +36,7 @@ const flag = (name) => {
 const REPORT = argv.includes('--report');
 const BASE = argv.find((a, i) => !a.startsWith('--') && !['--cg', '--only', '--out'].includes(argv[i - 1])) || 'http://localhost:5178';
 const CG = flag('--cg');
-const ONLY = (flag('--only') || '70,71,72,73,74,75').split(',').map((s) => s.trim());
+const ONLY = (flag('--only') || '70,71,72,73,74,75,76,77').split(',').map((s) => s.trim());
 const OUT = flag('--out') || 'marketing/.audit/qa-issues';
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -462,6 +467,116 @@ await run(75, 'respawn with the throttle held', async () => {
   check(75, 'no charge builds during the respawn', seen.charge === 0, `${seen.charge.toFixed(2)} s`);
   check(75, 'no stall banner during the respawn', seen.banner === 0, `${seen.banner} samples with "${stall}"`);
   check(75, 'no page error', errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+/** Starts a race from code on the dev server (any circuit, locked or not) and waits for GO. */
+async function raceOn(page, trackId) {
+  await page.evaluate((trackId) => {
+    void window.__turboKartRush.startRaceGated({ characterId: 'zippy', trackId, difficulty: 'normal', laps: 3, mode: 'solo' });
+  }, trackId);
+  await page.waitForFunction(() => window.__tkr?.getRace?.() && document.getElementById('ui')?.dataset.state === 'racing', { timeout: 60000 });
+}
+
+// ---------------------------------------------------------------- CGQA-76
+await run(76, 'Canyon Rally mesas', async () => {
+  const { page, errors } = await lobby({ lang: 'en' });
+  await raceOn(page, 'canyon_rally');
+  await page.evaluate(async () => {
+    const { AIDriver } = await import('/src/ai/AIDriver.ts');
+    const r = window.__tkr.getRace();
+    r.playerAutoDriver = new AIDriver(r.karts[r.localKartId], 'hard', 0);
+  });
+  let stalls = 0;
+  let last = null;
+  for (let i = 0; i < 12; i++) {
+    await sleep(5000);
+    const at = await page.evaluate(() => {
+      const r = window.__tkr.getRace();
+      const s = r.karts[r.localKartId].state;
+      return { x: s.position.x, z: s.position.z, speed: s.speed, t: s.trackT, lap: s.lap };
+    });
+    if (last && Math.hypot(at.x - last.x, at.z - last.z) < 3) stalls++;
+    last = at;
+    await page.screenshot({ path: `${OUT}/76-canyon-${String(i + 1).padStart(2, '0')}.png` });
+  }
+  const lap = await page.evaluate(() => window.__tkr.getRace().karts[window.__tkr.getRace().localKartId].state.lap);
+  check(76, 'the AI drives Canyon Rally without stopping against rock', stalls === 0, `${stalls} of 12 stretches of 5 s barely moved, lap ${lap}`);
+  check(76, 'twelve captures of the road ahead taken (look at them)', true, `${OUT}/76-canyon-*.png`);
+  check(76, 'no page error', errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+// ---------------------------------------------------------------- CGQA-77
+await run(77, 'shrunk and under a star, into another kart', async () => {
+  const { page, errors } = await lobby({ lang: 'en' });
+  const frameErrors = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error' && /frame error|NaN|non-finite/i.test(m.text())) frameErrors.push(m.text().slice(0, 160));
+  });
+  await raceOn(page, 'sunny_circuit');
+  await sleep(2500);
+  const result = await page.evaluate(async () => {
+    const r = window.__tkr.getRace();
+    const me = r.karts[r.localKartId];
+    const other = r.karts.find((k) => k !== me);
+    const bad = [];
+    const finite = (v) => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+    // Both arrangements QA could meet: the player shrunk under a star into a plain kart, then the
+    // other kart shrunk under a star into the player.
+    for (const [a, b] of [
+      [me, other],
+      [other, me],
+    ]) {
+      a.applyShrink(6);
+      a.applyStar(6);
+      for (let f = 0; f < 90; f++) {
+        // Keep pushing them into each other: put b just ahead of a, a driving into it.
+        const fwd = { x: Math.sin(a.state.heading ?? 0), z: Math.cos(a.state.heading ?? 0) };
+        b.state.position.set(a.state.position.x + fwd.x * 0.6, a.state.position.y, a.state.position.z + fwd.z * 0.6);
+        await new Promise((res) => requestAnimationFrame(res));
+        for (const k of r.karts) if (!finite(k.state.position) || !finite(k.state.velocity)) bad.push(`kart ${k.state.id} at frame ${f}`);
+        const cam = window.__tkr.game.camera?.position;
+        if (cam && !finite(cam)) bad.push(`camera at frame ${f}`);
+        if (bad.length) return { bad };
+      }
+    }
+    return { bad };
+  });
+  await sleep(800);
+  await page.screenshot({ path: `${OUT}/77-after-bump.png` });
+  // A white screen: read the picture straight after the game draws it to the screen (the canvas
+  // keeps no copy to read later), at a grid of 96 points.
+  const white = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const ren = window.__tkr.renderer;
+        const draw = ren.render.bind(ren);
+        ren.render = (scene, camera) => {
+          draw(scene, camera);
+          if (ren.getRenderTarget()) return;
+          ren.render = draw;
+          const gl = ren.getContext();
+          const w = gl.drawingBufferWidth;
+          const h = gl.drawingBufferHeight;
+          const px = new Uint8Array(4);
+          let bright = 0;
+          let n = 0;
+          for (let gy = 1; gy <= 8; gy++) {
+            for (let gx = 1; gx <= 12; gx++) {
+              gl.readPixels(Math.floor((gx * w) / 13), Math.floor((gy * h) / 9), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+              n++;
+              if (px[0] > 240 && px[1] > 240 && px[2] > 240) bright++;
+            }
+          }
+          resolve(bright / n);
+        };
+      }),
+  );
+  check(77, 'every kart and the camera stay at real numbers through the bumps', result.bad.length === 0, result.bad.slice(0, 3).join(', ') || '180 frames, two arrangements');
+  check(77, 'no frame error in the console', frameErrors.length === 0, frameErrors.slice(0, 2).join(' | '));
+  check(77, 'the screen is not white', white < 0.6, `${Math.round(white * 100)}% white pixels`);
+  check(77, 'no page error', errors.length === 0, errors.join(' | '));
   await page.close();
 });
 
