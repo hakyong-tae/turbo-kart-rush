@@ -42,6 +42,7 @@ bun run build
 ```
 - 화면 오른쪽 아래의 `build MM/DD HH:MM · …` 배지(첫 터치·키 입력 전까지)가 지금 떠 있는 빌드를 말해 준다. 글자는 빌드할 때 정해진다(`vite.config.ts`의 `buildTag`): 빌더에 git 체크아웃이 있으면 `<develop 커밋> · src <main 커밋>`, 없으면 `src <main 커밋>`. `src` 뒤의 커밋은 push 전에 `src/buildInfo.ts`에 찍은 것이고, 시각은 그 빌드가 만들어진 때(KST)다. 로비 왼쪽 아래의 `날짜-…-s<해시>`에서 `s<해시>`는 소스 내용의 해시라, 같은 소스를 로컬에서 빌드한 것과 같으면 같은 코드다.
 - 호스트 안에서만 검증 가능: 실 광고(SSV), 실 결제(`$onItemPurchased`), 실 랭킹, 핸드셰이크. 톱프레임(로컬)은 전부 mock.
+- 연결이 끊겼다 붙을 때(26-12-08, CGQA-78): `src/verse8/server.ts`의 `callServer`는 요청마다 시간 제한(기본 8초, 정산 10초)을 두고, 게임서버 스토어의 `connected`를 따라가 끊기면 진행 중 요청을 바로 끝낸다. 두 번 해도 되는 요청(`SAFE`: 읽기, 설정, 레이스 시작·정산·2배, 코인 구매)만 재연결 뒤 한 번 더 보낸다. 출석·미션 교체·광고 지급·이용권 사용·데일리 기록은 다시 보내지 않는다. `server.js`는 같은 레이스의 정산·2배를 두 번 받으면 처음 답을 다시 주고 더 지급하지 않는다(`award.reply`). 끝내 답이 없던 정산은 `entitlements.ts`가 들고 있다가 재연결 때 또는 다음 레이스 시작 전에 다시 보낸다. 재연결 뒤 기록을 다시 읽는다. connect()는 첫 연결 때만 부른다(재연결은 SDK가 한다). 검사: `src/verse8/reconnect.test.ts`, `node tools/reconnect-check.mjs`.
 
 ## 6. 온라인 멀티 (스펙 B + C: 아이템 동기화)
 - 구조: **호스트(방장 브라우저) 권위 시뮬** + 클라 자기 카트 예측/보정. 서버(`server.js`)는 릴레이·방 목록·roomState만. `$roomTick` 미사용.

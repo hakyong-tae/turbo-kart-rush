@@ -81,7 +81,7 @@ import type { CupView, NextUnlock, RewardView, TomorrowView, UnlockCard } from '
 import { buildTrackThumbnail } from '../ui/trackThumbnails';
 import { getLookThumbnail } from '../ui/kartThumbnails';
 import { SettingsPanel } from '../ui/SettingsPanel';
-import { consumePremiumRace, grantPremiumRaces, isPremium, onEntitlementsChange, serverReachable } from '../verse8/entitlements';
+import { consumePremiumRace, grantPremiumRaces, hasUnpaidRace, isPremium, onEntitlementsChange, onLateAward, serverReachable } from '../verse8/entitlements';
 import {
   PLACEMENT_REWARDED_DOUBLE,
   PLACEMENT_REWARDED_MISSION,
@@ -212,7 +212,9 @@ function tomorrowOf(characterId: string): TomorrowView | null {
 }
 
 function rewardViewOf(award: RaceAward | null, characterId: string): RewardView {
-  if (!award) return { state: 'failed' };
+  // No answer at all. When the finish is waiting to be sent again (CGQA-78), say so: it is paid
+  // once the connection is back.
+  if (!award) return hasUnpaidRace() ? { state: 'failed', why: t('rewards.later') } : { state: 'failed' };
   if (!award.ok) {
     const lateStart = award.reason === 'no-race' || award.reason === 'bad-time';
     return { state: 'failed', why: lateStart ? t('rewards.noStart') : t('rewards.refused', { reason: award.reason ?? '?' }) };
@@ -416,6 +418,8 @@ export class Game {
 
   private readonly playerInput: InputState = createEmptyInput();
   private readonly unsubs: (() => void)[] = [];
+  /** The race whose finish got no answer and waits to be sent again (CGQA-78). */
+  private unpaidRace: RaceContext | null = null;
   private readonly sunDir = new THREE.Vector3(0.4, 0.8, 0.3);
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
@@ -532,6 +536,22 @@ export class Game {
     document.addEventListener('visibilitychange', this.onVisibility);
     this.unsubLang = events.on('ui:langChange', () => this.onLangChange());
     this.hookPortal();
+    // A finish that got no answer is sent again when the connection is back (CGQA-78). If that
+    // race's results are still up they are filled in; otherwise the coins are announced.
+    this.unsubs.push(
+      onLateAward((award) => {
+        const r = this.unpaidRace;
+        this.unpaidRace = null;
+        if (r && this.race === r && this.state === 'results') {
+          this.rewardRaceId = award.raceId ?? null;
+          this.openedTrackId = award.newTracks?.[0] ?? null;
+          this.showReward(rewardViewOf(award, r.settings.characterId));
+          this.results.setNextTrack(this.nextTrackFor(r).name);
+        } else {
+          showToast(t('rewards.late', { n: formatCoins(award.earned?.total ?? 0) }), 'info', 4500);
+        }
+      }),
+    );
 
     this.onResize();
   }
@@ -1245,6 +1265,7 @@ export class Game {
       cupDone: Boolean(cup && cup.index >= getCup(cup.id).trackIds.length - 1),
     }).then((award) => {
       if (this.race !== r) return;
+      this.unpaidRace = award ? null : r;
       this.rewardRaceId = award?.ok ? (award.raceId ?? null) : null;
       // A circuit this finish opened is where NEXT RACE goes.
       this.openedTrackId = award?.ok ? (award.newTracks?.[0] ?? null) : null;

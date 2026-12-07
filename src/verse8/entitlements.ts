@@ -20,6 +20,7 @@ import {
   serverConsumePremiumRace,
   serverDoubleRaceCoins,
   serverFinishRace,
+  onServerReconnect,
   serverGrantPremiumRaces,
   serverSetCosmetics,
   serverSetCupProgress,
@@ -317,9 +318,11 @@ const TICKET_RETRY_MS = [3000, 6000, 12000, 24000];
 let ticket: Ticket | null = null;
 
 function requestTicket(t: Ticket, settings: RaceStart, attempt: number): void {
-  t.inflight = queued(() =>
-    serverBeginRace(settings.trackId, settings.characterId, settings.difficulty, settings.mode ?? 'solo', settings.kind ?? 'race'),
-  ).then((r) => {
+  t.inflight = queued(async () => {
+    // A race whose finish got no answer is settled before a new one replaces it on the server.
+    await settleUnpaid();
+    return serverBeginRace(settings.trackId, settings.characterId, settings.difficulty, settings.mode ?? 'solo', settings.kind ?? 'race');
+  }).then((r) => {
     t.inflight = null;
     if (r?.raceId) {
       t.id = r.raceId;
@@ -375,19 +378,73 @@ export async function finishRace(report: RaceReport): Promise<RaceAward | null> 
   const seen = Date.now() - mine.at;
   const timed: RaceReport = { ...report, timeMs: Math.min(report.timeMs, Math.max(0, seen)) };
   const award = await queued(() => serverFinishRace(raceId, timed));
-  if (award) {
-    const patch: Partial<Entitlements> = {
-      coins: award.coins,
-      eco: { ...state.eco, day: new Date().toISOString().slice(0, 10), races: award.races },
-    };
-    if (award.xp !== undefined) patch.xp = award.xp;
-    if (award.own !== undefined) patch.own = award.own;
-    if (award.missions) patch.missions = award.missions;
-    if (award.ladder) patch.ladder = award.ladder;
-    mergeEntitlements(patch);
-  }
+  if (award) applyAward(award);
+  // No answer at all, even after the resend: the server may never have heard the finish. It is
+  // kept and sent again when the connection is back, or before the next race opens (CGQA-78).
+  else if (useServer()) unpaid = { raceId, report: timed };
   return award;
 }
+
+function applyAward(award: RaceAward): void {
+  const patch: Partial<Entitlements> = {
+    coins: award.coins,
+    eco: { ...state.eco, day: new Date().toISOString().slice(0, 10), races: award.races },
+  };
+  if (award.xp !== undefined) patch.xp = award.xp;
+  if (award.own !== undefined) patch.own = award.own;
+  if (award.missions) patch.missions = award.missions;
+  if (award.ladder) patch.ladder = award.ladder;
+  mergeEntitlements(patch);
+}
+
+/** The last finish that got no answer, to be sent again. One at a time: a newer race replaces it on the server. */
+let unpaid: { raceId: string; report: RaceReport } | null = null;
+
+/** True while a finish that got no answer is waiting to be sent again. */
+export function hasUnpaidRace(): boolean {
+  return unpaid !== null;
+}
+let settling: Promise<void> | null = null;
+const lateListeners = new Set<(award: RaceAward) => void>();
+
+/**
+ * Called with the answer to a finish that was sent again later, when it pays (the results screen
+ * of that race said it could not reach the server). Returns the unsubscribe.
+ */
+export function onLateAward(fn: (award: RaceAward) => void): () => void {
+  lateListeners.add(fn);
+  return () => lateListeners.delete(fn);
+}
+
+/** Sends the unanswered finish again, if there is one. Runs inside the wallet queue. */
+function settleUnpaid(): Promise<void> {
+  if (!unpaid) return Promise.resolve();
+  if (!settling) {
+    const pending = unpaid;
+    settling = serverFinishRace(pending.raceId, pending.report)
+      .then((award) => {
+        if (!award) return;
+        // Answered: whatever it says, it is settled and not asked again.
+        if (unpaid === pending) unpaid = null;
+        if (award.ok) {
+          applyAward(award);
+          for (const fn of [...lateListeners]) fn(award);
+        }
+      })
+      .finally(() => {
+        settling = null;
+      });
+  }
+  return settling;
+}
+
+// Back after a drop: settle what the drop left unpaid, without waiting for the next race, and read
+// the record again. A call that got no answer and is not sent twice (a check-in, a swap, a coin
+// purchase whose tries both went unanswered) may still have happened; the record says whether.
+onServerReconnect(() => {
+  if (unpaid) void queued(() => settleUnpaid());
+  void refreshEntitlements();
+});
 
 /** After a host-verified rewarded ad: the last race's coins, once more. */
 export async function doubleRaceCoins(raceId: string): Promise<DoubleReply | null> {

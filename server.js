@@ -633,7 +633,22 @@ class Server {
     const eco = this._eco(s);
     const refuse = (reason) => ({ ok: false, reason, coins, races: eco.races });
     const race = s.race;
-    if (!race || typeof raceId !== 'string' || race.id !== raceId) return refuse('no-race');
+    if (!race || typeof raceId !== 'string' || race.id !== raceId) {
+      // The same finish again: the client sends it a second time when the answer to the first was
+      // lost with the connection (CGQA-78). It was paid once; it is answered again, paid nothing.
+      const paid = s.award;
+      if (paid && typeof raceId === 'string' && paid.id === raceId && paid.reply) {
+        return {
+          ...paid.reply,
+          replay: true,
+          coins,
+          races: eco.races,
+          own: [...this._ownSet(s)].join(','),
+          doublesLeft: paid.doubled || !(paid.coins > 0) ? 0 : Math.max(0, DOUBLES_PER_DAY - eco.doubles),
+        };
+      }
+      return refuse('no-race');
+    }
     const rep = report && typeof report === 'object' ? report : {};
     const timeMs = Math.min(MAX_TIME_MS, Number(rep.timeMs));
     if (!Number.isFinite(timeMs) || timeMs < MIN_RACE_MS) return refuse('bad-time');
@@ -699,18 +714,9 @@ class Server {
 
     const next = coins + raceCoins + missionCoins + levelCoins;
     const day = { ...eco, races: eco.races + 1 };
-    const patch = {
-      coins: next,
-      xp,
-      race: null,
-      eco: day,
-      mis,
-      lad,
-      award: { id: race.id, coins: raceCoins, doubled: false },
-    };
-    await $global.updateUserState($sender.account, patch);
+    const patch = { coins: next, xp, race: null, eco: day, mis, lad };
     const ladder = this._ladView({ ...s, ...patch });
-    return {
+    const reply = {
       ok: true,
       raceId: race.id,
       coins: next,
@@ -732,6 +738,9 @@ class Server {
       own: [...this._ownSet({ ...s, ...patch })].join(','),
       doublesLeft: raceCoins > 0 ? Math.max(0, DOUBLES_PER_DAY - day.doubles) : 0,
     };
+    // The answer is kept with the award, so the same finish sent again gets it again (see above).
+    await $global.updateUserState($sender.account, { ...patch, award: { id: race.id, coins: raceCoins, doubled: false, reply } });
+    return reply;
   }
 
   /**
@@ -746,7 +755,9 @@ class Server {
     const left = Math.max(0, DOUBLES_PER_DAY - eco.doubles);
     const refuse = (reason) => ({ ok: false, reason, coins, added: 0, doublesLeft: left });
     if (!award || typeof raceId !== 'string' || award.id !== raceId) return refuse('no-race');
-    if (award.doubled) return refuse('done');
+    // Asked again for a race already doubled: the client resends when the answer to the first was
+    // lost with the connection (CGQA-78). Paid once; answered as it was.
+    if (award.doubled) return { ok: true, replay: true, coins, added: Math.max(0, Math.floor(award.coins) || 0), doublesLeft: left };
     if (left <= 0) return refuse('limit');
     const added = Number.isFinite(award.coins) && award.coins > 0 ? Math.floor(award.coins) : 0;
     if (added <= 0) return refuse('nothing');

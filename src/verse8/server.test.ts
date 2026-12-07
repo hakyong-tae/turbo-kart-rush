@@ -277,8 +277,13 @@ describe('server.js', () => {
       const { raceId } = await me.beginRace('sunny_circuit', 'zippy', 'normal', 'solo');
       vi.setSystemTime(Date.now() + 100000);
       expect((await me.finishRace('not-the-ticket', { place: 1, timeMs: 90000 })).reason).toBe('no-race');
-      expect((await me.finishRace(raceId, { place: 1, timeMs: 90000 })).ok).toBe(true);
-      expect(await me.finishRace(raceId, { place: 1, timeMs: 90000 })).toMatchObject({ ok: false, reason: 'no-race', coins: 60 });
+      const paid = await me.finishRace(raceId, { place: 1, timeMs: 90000 });
+      expect(paid.ok).toBe(true);
+      // The same finish again (its answer lost with the connection, CGQA-78): answered as it was,
+      // paid nothing more.
+      const again = await me.finishRace(raceId, { place: 1, timeMs: 90000 });
+      expect(again).toMatchObject({ ok: true, replay: true, raceId, coins: 60, earned: paid.earned, xp: paid.xp });
+      expect((await me.getMyEntitlements()).coins).toBe(60);
       await expect(me.beginRace('nowhere', 'zippy', 'normal', 'solo')).rejects.toThrow();
       await expect(me.beginRace('sunny_circuit', 'zippy', 'impossible', 'solo')).rejects.toThrow();
     });
@@ -515,7 +520,9 @@ describe('server.js', () => {
       expect(first.doublesLeft).toBe(5);
       const before = (await me.getMyEntitlements()).coins;
       expect(await me.doubleRaceCoins(first.raceId)).toEqual({ ok: true, coins: before + 60, added: 60, doublesLeft: 4 });
-      expect(await me.doubleRaceCoins(first.raceId)).toMatchObject({ ok: false, reason: 'done', added: 0 });
+      // Asked again (the answer to the first lost, CGQA-78): answered as it was, paid nothing more.
+      expect(await me.doubleRaceCoins(first.raceId)).toMatchObject({ ok: true, replay: true, coins: before + 60, added: 60 });
+      expect((await me.getMyEntitlements()).coins).toBe(before + 60);
       expect((await me.doubleRaceCoins('some-other-race')).reason).toBe('no-race');
       for (let i = 0; i < 4; i++) expect((await me.doubleRaceCoins((await race(me, 8)).raceId)).ok).toBe(true);
       const sixth = await race(me, 1);

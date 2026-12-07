@@ -9,6 +9,18 @@
 //   * Single-flight: connect() is not idempotent; all callers share one attempt.
 //   * Per-caller budget: callers race the shared attempt against a timeout.
 //   * Epoch-guarded writes: a stale attempt cannot clobber a fresh success.
+//
+// A connection that drops and comes back (CGQA-78). The SDK reconnects by itself; what this file
+// has to do is not believe in a socket that is gone, and not wait for ever on a request the drop
+// swallowed:
+//   * The store's connected flag is followed: a drop marks this side disconnected, and the next
+//     call waits for the SDK's own reconnect (connect() is called once, for the first connection,
+//     and never again: a second call tears down a socket that is coming back).
+//   * Every request has a time limit, and a drop ends the requests in flight at once.
+//   * A request that is safe to do twice (`resend`) is sent again once the socket is back. The
+//     server answers a repeated finish or double for the same race without paying again.
+//   * Anything else that gets no answer is a failure (its fallback), so the wallet queue behind it
+//     moves on.
 
 import { GameServer } from '@agent8/gameserver';
 import type { LadderView } from '../core/economy';
@@ -19,8 +31,42 @@ let instance: any = null;
 let connected = false;
 let attemptPromise: Promise<boolean> | null = null;
 let connectEpoch = 0;
+/** Connected once: from then on the SDK does the reconnecting, and connect() is not called again. */
+let everConnected = false;
+/** Called when the store reports the socket gone: requests in flight end at once. */
+const dropListeners = new Set<() => void>();
+/** Called when the socket is back after a drop. */
+const backListeners = new Set<() => void>();
+let following = false;
 
 const CONNECT_BUDGET_MS = 6000;
+/** How long one request waits for its answer. */
+const REQUEST_TIMEOUT_MS = 8000;
+
+/** Runs `fn` when the socket comes back after a drop. Returns the unsubscribe. */
+export function onServerReconnect(fn: () => void): () => void {
+  backListeners.add(fn);
+  return () => backListeners.delete(fn);
+}
+
+/** Follows the store's connected flag from the first connection on. */
+function follow(store: any): void {
+  if (following || typeof store?.subscribe !== 'function') return;
+  following = true;
+  let was = Boolean(store.getState().connected);
+  store.subscribe((state: { connected?: boolean }) => {
+    const now = Boolean(state?.connected);
+    if (now === was) return;
+    was = now;
+    if (!now) {
+      connected = false;
+      for (const fn of [...dropListeners]) fn();
+    } else {
+      connected = true;
+      for (const fn of [...backListeners]) fn();
+    }
+  });
+}
 
 function getGameServer(): any {
   if (!instance) instance = (GameServer as any).getInstance();
@@ -31,17 +77,27 @@ async function connectViaStore(budgetMs: number): Promise<boolean> {
   // Deep import path MUST stay a literal — the package has no exports map and a variable
   // specifier (or a @vite-ignore hint) leaves the bare name in the browser output.
   const { useGameServerStore } = await import('@agent8/gameserver/dist/src/store/useGameServerStore');
+  follow(useGameServerStore);
   const store = useGameServerStore.getState();
-  if (store.connected) return true;
+  if (store.connected) {
+    everConnected = true;
+    return true;
+  }
 
-  // Name the player explicitly. Left to itself the gameserver only reads `?account=`, and falls
-  // back to an invented `anonymous-…` identity that a mobile webview can lose on every relaunch.
-  const { account } = resolveIdentity();
-  void store.connect(account ? { account } : undefined);
+  // After a drop the SDK is already reconnecting: wait for it rather than start another.
+  if (!everConnected) {
+    // Name the player explicitly. Left to itself the gameserver only reads `?account=`, and falls
+    // back to an invented `anonymous-…` identity that a mobile webview can lose on every relaunch.
+    const { account } = resolveIdentity();
+    void store.connect(account ? { account } : undefined);
+  }
 
   const deadline = Date.now() + budgetMs;
   while (Date.now() < deadline) {
-    if (useGameServerStore.getState().connected) return true;
+    if (useGameServerStore.getState().connected) {
+      everConnected = true;
+      return true;
+    }
     await new Promise((r) => setTimeout(r, 200));
   }
   // Do NOT retry connect() here — a second call would tear down a socket that may be
@@ -97,15 +153,56 @@ export function currentAccount(): string {
   }
 }
 
-/** Call a server function, or return `fallback` when the platform is absent. */
-export async function callServer<T>(fn: string, args: unknown[] = [], fallback: T, budgetMs = CONNECT_BUDGET_MS): Promise<T> {
-  if (!(await ensureConnected(budgetMs))) return fallback;
-  try {
-    return (await getGameServer().remoteFunction(fn, args)) as T;
-  } catch (err) {
-    console.warn(`[v8] remoteFunction ${fn} failed:`, err);
-    return fallback;
+export interface CallOptions {
+  /** How long the answer may take. */
+  timeoutMs?: number;
+  /**
+   * Safe to do twice: sent once more when the first try gets no answer, after the socket is back.
+   * Leave it off for anything the server would do twice (a grant, a check-in, a swap).
+   */
+  resend?: boolean;
+}
+
+type Outcome = { ok: true; value: unknown } | { ok: false; why: 'timeout' | 'dropped' | 'error'; error?: unknown };
+
+/** One request: its answer, or why there was none (out of time, the socket dropped, an error). */
+function attempt(fn: string, args: unknown[], timeoutMs: number): Promise<Outcome> {
+  return new Promise<Outcome>((resolve) => {
+    let done = false;
+    const finish = (o: Outcome): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      dropListeners.delete(onDrop);
+      resolve(o);
+    };
+    const onDrop = (): void => finish({ ok: false, why: 'dropped' });
+    const timer = setTimeout(() => finish({ ok: false, why: 'timeout' }), timeoutMs);
+    dropListeners.add(onDrop);
+    try {
+      Promise.resolve(getGameServer().remoteFunction(fn, args)).then(
+        (value: unknown) => finish({ ok: true, value }),
+        (error: unknown) => finish({ ok: false, why: 'error', error }),
+      );
+    } catch (error) {
+      finish({ ok: false, why: 'error', error });
+    }
+  });
+}
+
+/** Call a server function, or return `fallback` when the platform is absent or does not answer. */
+export async function callServer<T>(fn: string, args: unknown[] = [], fallback: T, budgetMs = CONNECT_BUDGET_MS, opts: CallOptions = {}): Promise<T> {
+  const tries = opts.resend ? 2 : 1;
+  for (let i = 1; i <= tries; i++) {
+    if (!(await ensureConnected(budgetMs))) return fallback;
+    const out = await attempt(fn, args, opts.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    if (out.ok) return out.value as T;
+    if (out.why === 'error') console.warn(`[v8] remoteFunction ${fn} failed:`, out.error);
+    else console.warn(`[v8] remoteFunction ${fn}: no answer (${out.why})${i < tries ? ', sending again once the connection is back' : ''}`);
+    // No answer from a socket that says it is up: it may be gone without having said so yet.
+    if (out.why === 'timeout') connected = false;
   }
+  return fallback;
 }
 
 /**
@@ -114,8 +211,8 @@ export async function callServer<T>(fn: string, args: unknown[] = [], fallback: 
  * what is owned, what is in the wallet — goes through here, so local play runs on the real rules.
  * Records and rooms stay on `callServer`: there is no leaderboard to share with nobody.
  */
-export async function callBackend<T>(fn: string, args: unknown[] = [], fallback: T, budgetMs = CONNECT_BUDGET_MS): Promise<T> {
-  if (inVerse8Host()) return callServer(fn, args, fallback, budgetMs);
+export async function callBackend<T>(fn: string, args: unknown[] = [], fallback: T, budgetMs = CONNECT_BUDGET_MS, opts: CallOptions = {}): Promise<T> {
+  if (inVerse8Host()) return callServer(fn, args, fallback, budgetMs, opts);
   try {
     const { callLocal } = await import('./localServer');
     return await callLocal<T>(fn, args);
@@ -126,6 +223,19 @@ export async function callBackend<T>(fn: string, args: unknown[] = [], fallback:
 }
 
 // ── Game-specific calls (see root server.js) ────────────────────────────────
+//
+// Which calls are sent again after a lost answer (`resend`): reads; sets that leave the same
+// state however often they land (a look, a nickname, cup bests, a best time); a race start (a
+// second one replaces the first); a finish and a double (the server answers a repeat for the
+// same race without paying again); a coin purchase (a repeat finds the entry already owned and
+// charges nothing). Not sent again: the ad grant and the ticket use, the check-in, the mission
+// swap and the daily-challenge time, each of which the server would do a second time or refuse.
+// When one of those gets no answer the next read of the record says what really happened.
+// The 100 VX pass is bought through the platform's own shop (shop.ts), not through here.
+
+const SAFE: CallOptions = { resend: true };
+/** The finish: a little more time, it does the most work on the server. */
+const SETTLE: CallOptions = { resend: true, timeoutMs: 10000 };
 
 export interface TimeRow {
   name: string;
@@ -303,11 +413,11 @@ export function submitTime(
   characterId: string,
   difficulty: string,
 ): Promise<SubmitResult | null> {
-  return callServer<SubmitResult | null>('submitTime', [trackId, Math.floor(timeMs), characterId, difficulty], null);
+  return callServer<SubmitResult | null>('submitTime', [trackId, Math.floor(timeMs), characterId, difficulty], null, CONNECT_BUDGET_MS, SAFE);
 }
 export function fetchTopTimes(trackId: string, limit = 20): Promise<TopTimes | null> {
   // Records are often the first server call on a slow mobile network — give the connect more room.
-  return callServer<TopTimes | null>('getTopTimes', [trackId, limit], null, 12000);
+  return callServer<TopTimes | null>('getTopTimes', [trackId, limit], null, 12000, SAFE);
 }
 export interface DailyTop {
   day: string;
@@ -326,14 +436,14 @@ export interface DailyResult {
 }
 
 export function fetchDailyTop(limit = 20): Promise<DailyTop | null> {
-  return callServer<DailyTop | null>('getDailyTop', [limit], null, 12000);
+  return callServer<DailyTop | null>('getDailyTop', [limit], null, 12000, SAFE);
 }
 export function submitDailyTime(timeMs: number, characterId: string): Promise<DailyResult | null> {
   return callServer<DailyResult | null>('submitDaily', [Math.floor(timeMs), characterId], null);
 }
 
 export function fetchEntitlements(): Promise<Entitlements | null> {
-  return callBackend<Entitlements | null>('getMyEntitlements', [], null, 12000);
+  return callBackend<Entitlements | null>('getMyEntitlements', [], null, 12000, SAFE);
 }
 export function serverGrantPremiumRaces(): Promise<{ granted: boolean; premiumRaces: number } | null> {
   return callBackend<{ granted: boolean; premiumRaces: number } | null>('grantPremiumRaces', [], null);
@@ -342,13 +452,13 @@ export function serverConsumePremiumRace(characterId: string): Promise<{ ok: boo
   return callBackend<{ ok: boolean; premiumRaces: number } | null>('consumePremiumRace', [characterId], null);
 }
 export function serverSetNickname(name: string): Promise<{ nickname: string } | null> {
-  return callBackend<{ nickname: string } | null>('setNickname', [name], null);
+  return callBackend<{ nickname: string } | null>('setNickname', [name], null, CONNECT_BUDGET_MS, SAFE);
 }
 export function serverSetCosmetics(packed: string): Promise<{ cos: string } | null> {
-  return callBackend<{ cos: string } | null>('setCosmetics', [packed], null);
+  return callBackend<{ cos: string } | null>('setCosmetics', [packed], null, CONNECT_BUDGET_MS, SAFE);
 }
 export function serverSetCupProgress(progress: Record<string, number>): Promise<{ cups: Record<string, number> } | null> {
-  return callBackend<{ cups: Record<string, number> } | null>('setCupProgress', [progress], null);
+  return callBackend<{ cups: Record<string, number> } | null>('setCupProgress', [progress], null, CONNECT_BUDGET_MS, SAFE);
 }
 
 /** What a race is. Only a plain `race` can be one of a new account's intro races. */
@@ -361,19 +471,19 @@ export function serverBeginRace(
   mode: string,
   kind: RaceKind = 'race',
 ): Promise<{ raceId: string; intro?: boolean } | null> {
-  return callBackend<{ raceId: string; intro?: boolean } | null>('beginRace', [trackId, characterId, difficulty, mode, kind], null);
+  return callBackend<{ raceId: string; intro?: boolean } | null>('beginRace', [trackId, characterId, difficulty, mode, kind], null, CONNECT_BUDGET_MS, SAFE);
 }
 export function serverFinishRace(raceId: string, report: RaceReport): Promise<RaceAward | null> {
-  return callBackend<RaceAward | null>('finishRace', [raceId, report], null);
+  return callBackend<RaceAward | null>('finishRace', [raceId, report], null, CONNECT_BUDGET_MS, SETTLE);
 }
 export function serverBuyCosmetic(token: string): Promise<BuyReply | null> {
-  return callBackend<BuyReply | null>('buyCosmetic', [token], null);
+  return callBackend<BuyReply | null>('buyCosmetic', [token], null, CONNECT_BUDGET_MS, SAFE);
 }
 export function serverBuyKart(characterId: string): Promise<BuyReply | null> {
-  return callBackend<BuyReply | null>('buyKart', [characterId], null);
+  return callBackend<BuyReply | null>('buyKart', [characterId], null, CONNECT_BUDGET_MS, SAFE);
 }
 export function serverDoubleRaceCoins(raceId: string): Promise<DoubleReply | null> {
-  return callBackend<DoubleReply | null>('doubleRaceCoins', [raceId], null);
+  return callBackend<DoubleReply | null>('doubleRaceCoins', [raceId], null, CONNECT_BUDGET_MS, SAFE);
 }
 export function serverClaimAttendance(recover?: boolean): Promise<AttendanceReply | null> {
   return callBackend<AttendanceReply | null>('claimAttendance', recover === undefined ? [] : [recover], null);
