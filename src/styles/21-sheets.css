@@ -1,0 +1,319 @@
+/* Sheets added for the QA issues of 2026-12 (CGQA-70, 73): what a Grand Prix is before it starts,
+   and what the garage pass holds before it is bought. Both sit over the screen they open from, on
+   the same 82% scrim as the other sheets, poster style: slanted buttons, flat fills, no rounding. */
+
+/* --------------------------------------------------------------- Grand Prix (CupSheet.ts) */
+.cup-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: rgba(21, 22, 26, 0.82);
+  pointer-events: auto;
+}
+.cup-sheet-panel {
+  --pad-x: 22px;
+  --pad-y: 16px;
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cup-sheet-title {
+  margin: 0;
+}
+.cup-sheet-blurb {
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+.cup-sheet-tracks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 4px 8px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cup-sheet-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 8px 3px 4px;
+  background: var(--asphalt);
+  border-left: 4px solid var(--yellow);
+}
+.cup-sheet-n {
+  flex: none;
+  width: 1.2em;
+  font-family: var(--display);
+  font-style: italic;
+  font-size: 16px;
+  color: var(--yellow);
+  text-align: center;
+}
+.cup-sheet-thumb {
+  flex: none;
+  width: 58px;
+  height: 34px;
+  object-fit: cover;
+}
+.cup-sheet-name {
+  min-width: 0;
+  font-family: var(--display);
+  font-style: italic;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+.cup-sheet-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cup-sheet-rule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.cup-sheet-rule .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--yellow);
+}
+.cup-sheet-best {
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.cup-sheet-panel .actions {
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+@media (max-height: 480px) {
+  .cup-sheet-panel {
+    --pad-x: 16px;
+    --pad-y: 10px;
+    gap: 5px;
+  }
+  .cup-sheet-panel > .panel-kicker {
+    display: none;
+  }
+  .cup-sheet-title {
+    font-size: 22px;
+  }
+  .cup-sheet-tracks {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 3px 6px;
+  }
+  .cup-sheet-thumb {
+    width: 44px;
+    height: 26px;
+  }
+  .cup-sheet-name {
+    font-size: 12px;
+  }
+  .cup-sheet-rule,
+  .cup-sheet-blurb {
+    font-size: 12px;
+  }
+  .cup-sheet-best {
+    font-size: 11px;
+  }
+  .cup-sheet-panel .actions .btn {
+    min-height: 38px;
+  }
+}
+
+/* ------------------------------------------------- Daily challenge: the picked kart, the start */
+.daily-kart.selected {
+  background: var(--panel-hi);
+  box-shadow: inset 0 0 0 2px var(--yellow);
+}
+.screen.daily .actions {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.daily-start:disabled {
+  opacity: 0.55;
+}
+
+/* ------------------------------------------------------- Garage pass (garage/PassSheet.ts) */
+.pass-panel {
+  width: min(480px, 100%);
+}
+.pass-lead {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.pass-owned {
+  margin-left: auto;
+}
+.pass-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pass-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  background: var(--asphalt);
+  border-left: 4px solid var(--yellow);
+}
+.pass-line .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--yellow);
+}
+.pass-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pass-main {
+  font-size: 14px;
+  font-weight: 700;
+  word-break: keep-all;
+}
+.pass-sub {
+  font-size: 12px;
+  color: var(--ink-dim);
+  word-break: keep-all;
+}
+.pass-line.excluded {
+  border-left-color: var(--line);
+}
+.pass-line.excluded .icon {
+  color: var(--ink-faint);
+}
+.pass-line.excluded .pass-main {
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+@media (max-height: 480px) {
+  .pass-panel {
+    width: min(620px, 100%);
+  }
+  .pass-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .pass-line {
+    padding: 4px 8px;
+  }
+  .pass-main {
+    font-size: 13px;
+  }
+  .pass-sub {
+    font-size: 11px;
+  }
+  .pass-lead {
+    font-size: 12px;
+  }
+}
+
+/* ------------------------------------------- Boards: a kart picture on every row (CGQA-71) */
+/* Records: the kart column is wide enough for the longest racer name beside its picture, so the
+   name is not cut ("Zipp…"), and every row carries a picture, so every row is one height. */
+.lb-row {
+  grid-template-columns: 2.2em minmax(0, 1fr) 6.5em minmax(0, 11.5em) 4.5em;
+  min-height: 39px;
+}
+.lb-kart-thumb {
+  background: transparent;
+}
+/* Narrow: the picture stays, its name and the difficulty make room for the player's name. */
+@media (max-width: 700px) {
+  .lb-row {
+    grid-template-columns: 2em minmax(0, 1fr) 6em 46px;
+  }
+  .lb-cell.lb-kart {
+    display: flex;
+  }
+  .lb-kart-name {
+    display: none;
+  }
+}
+
+/* Daily board: picture, player, the kart's name, time. */
+.daily-row {
+  grid-template-columns: 1.8em 44px minmax(0, 1fr) auto auto;
+  min-height: 34px;
+}
+.daily-kart-label {
+  font-size: 12px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .daily-kart-label {
+    display: none;
+  }
+}
+
+
+/* The daily panel keeps its buttons in view: the start button is now the way into the run, so
+   on a short screen it is the kart row and the board that scroll, not the whole panel. */
+.daily-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.daily-panel > * {
+  flex: none;
+}
+/* The karts are what is picked here: two rows of them stay before the board takes any room. */
+.daily-panel > .daily-karts {
+  flex: 0 1 auto;
+  min-height: 100px;
+  overflow-y: auto;
+}
+.daily-panel > .daily-board {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.daily-panel > .actions {
+  padding-top: 8px;
+}
+
+/* ------------------------------------- A mission on a circuit still shut (CGQA-74) */
+.mission-lock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.mission-lock .icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--red);
+}
+@media (max-height: 480px) {
+  .mission-lock {
+    margin-top: 2px;
+    font-size: 11px;
+  }
+}

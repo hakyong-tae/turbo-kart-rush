@@ -125,8 +125,11 @@ const TARGETS: Record<string, { outDir: string }> = {
   crazygames: { outDir: 'dist-crazygames' },
 };
 
-/** Wording that belongs to the Verse8 edition: the VX pass, rewarded ads, the host itself. */
-const OTHER_EDITION = /\bVX\b|\bads?\b|Verse8|광고/i;
+/**
+ * Wording that belongs to the Verse8 edition: the VX pass (by its price or by its name), rewarded
+ * ads, the host itself.
+ */
+const OTHER_EDITION = /\bVX\b|\bads?\b|Verse8|광고|garage pass|차고 패스/i;
 
 /**
  * Rewrites the two locale tables for a target that is not Verse8. An entry with a `<key>@<target>`

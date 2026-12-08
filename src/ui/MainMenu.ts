@@ -31,6 +31,7 @@ import { setButtonContent } from './dom';
 import { ensureKartThumbnails, getKartThumbnail, onKartThumbnail } from './kartThumbnails';
 import { buildTrackThumbnail } from './trackThumbnails';
 import { buildLogo } from './logo';
+import { CupSheet } from './CupSheet';
 import type { IconName } from './icons';
 import type { StringKey } from '../core/i18n';
 
@@ -129,6 +130,7 @@ export class MainMenu {
   private readonly modeButtons: HTMLButtonElement[] = [];
   private readonly cupButtons: HTMLButtonElement[] = [];
   private cupIndex = 0;
+  private readonly cupSheet: CupSheet;
   private readonly startButton: HTMLElement;
   /** 0 = track cards, 1 = mode, 2 = difficulty, 3 = grand prix cups, 4 = start button. */
   private trackRow = 0;
@@ -246,14 +248,13 @@ export class MainMenu {
     const charHead = el('header', 'select-header', undefined, chars);
     el('h2', 'panel-title', t('menu.chooseRacer'), charHead);
     const charGrid = el('div', 'card-grid char-grid', undefined, chars);
+    // A click (or a tap) picks a racer; NEXT, or Enter, goes on with the pick. The mouse passing
+    // over a card only lights it (CSS :hover). It used to pick it, so the hand on its way down to
+    // NEXT, which sits under the last row, picked whatever it crossed last, and a second click on
+    // a picked card went on by itself (CGQA-72).
     characters.forEach((c, i) => {
       const card = this.buildCharacterCard(c, i);
-      card.addEventListener('pointerenter', () => this.setCharacter(i));
-      card.addEventListener('click', () => {
-        if (this.charIndex === i) this.tryProceed();
-        else this.setCharacter(i, true);
-      });
-      card.addEventListener('dblclick', () => this.tryProceed());
+      card.addEventListener('click', () => this.setCharacter(i, true));
       charGrid.appendChild(card);
       this.charCards.push(card);
     });
@@ -286,20 +287,15 @@ export class MainMenu {
     const trHead = el('header', 'select-header', undefined, tr);
     el('h2', 'panel-title', t('menu.pickCircuit'), trHead);
     const trackGrid = el('div', 'card-grid track-grid', undefined, tr);
+    // As with the racers: a click picks, START RACE (or Enter) starts, the mouse passing over a
+    // card only lights it. A second click on the picked circuit used to start the race (CGQA-73).
     tracks.forEach((t, i) => {
       const card = this.buildTrackCard(t);
-      card.addEventListener('pointerenter', () => {
-        this.trackRow = 0;
-        this.setTrack(i);
-      });
       card.addEventListener('click', () => {
-        if (this.trackIndex === i && this.trackRow === 0) this.start();
-        else {
-          this.trackRow = 0;
-          this.setTrack(i, true);
-          // A tap on a locked circuit says straight away what opens it.
-          if (this.isTrackLocked(i)) this.explainLock(i);
-        }
+        this.trackRow = 0;
+        this.setTrack(i, true);
+        // A tap on a locked circuit says straight away what opens it.
+        if (this.isTrackLocked(i)) this.explainLock(i);
       });
       trackGrid.appendChild(card);
       this.trackCards.push(card);
@@ -369,7 +365,7 @@ export class MainMenu {
         ev.stopPropagation();
         this.trackRow = 3;
         this.cupIndex = i;
-        this.startCup();
+        this.openCup();
       });
       this.cupButtons.push(b);
     });
@@ -381,6 +377,9 @@ export class MainMenu {
       this.refreshTrackFocus();
     });
     trActions.appendChild(this.startButton);
+
+    this.cupSheet = new CupSheet(this.rootNode);
+    this.cupSheet.onStart = () => this.startCup();
 
     this.panels = { title, characterSelect: chars, trackSelect: tr };
     this.unsubThumbs = onKartThumbnail((id, url) => {
@@ -465,6 +464,10 @@ export class MainMenu {
         break;
       }
       case 'trackSelect': {
+        if (this.cupSheet.isVisible) {
+          this.cupSheet.handleInput(input);
+          break;
+        }
         if (input.menuUp) this.moveTrackRow(-1);
         else if (input.menuDown) this.moveTrackRow(1);
         else if (input.menuLeft || input.menuRight) {
@@ -485,7 +488,7 @@ export class MainMenu {
           }
         }
         if (input.confirm) {
-          if (this.trackRow === 3) this.startCup();
+          if (this.trackRow === 3) this.openCup();
           else this.start();
         } else if (input.back) this.goTo('characterSelect', true);
         break;
@@ -555,6 +558,7 @@ export class MainMenu {
     }
     const changed = panel !== this.panel;
     this.panel = panel;
+    if (panel !== 'trackSelect') this.cupSheet.hide();
     // The racer sheet is about to be looked at: its pictures are wanted now.
     if (panel === 'characterSelect') void ensureKartThumbnails(this.characters);
     this.applyPanel();
@@ -725,10 +729,10 @@ export class MainMenu {
     });
   }
 
-  private startCup(): void {
+  /** A cup chip pressed: what the cup is, with its own start button (CupSheet). Locked: what opens it. */
+  private openCup(): void {
     const cup = CUPS[this.cupIndex];
-    const character = this.characters[this.charIndex];
-    if (!cup || !character) return;
+    if (!cup) return;
     if (!isCupUnlocked(cup.id, getCupProgress())) {
       events.emit('ui:back', {});
       this.refreshCups();
@@ -736,6 +740,14 @@ export class MainMenu {
       showToast(t('cup.locked', { cup: tk(`cup.${cup.requires ?? 'rookie'}`) }), 'info', 3200);
       return;
     }
+    events.emit('ui:select', {});
+    this.cupSheet.show(cup, this.tracks, t(DIFFICULTY_LABEL[DIFFICULTIES[this.difficultyIndex]]), getCupProgress()[cup.id]);
+  }
+
+  private startCup(): void {
+    const cup = CUPS[this.cupIndex];
+    const character = this.characters[this.charIndex];
+    if (!cup || !character || !isCupUnlocked(cup.id, getCupProgress())) return;
     events.emit('ui:select', {});
     const first = this.tracks.find((tr) => tr.id === cup.trackIds[0]) ?? this.tracks[0];
     this.onStartCup?.(cup.id, {

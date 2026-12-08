@@ -215,6 +215,28 @@ export function getLookThumbnail(characterId: string, packed: string | undefined
   return url || undefined;
 }
 
+/**
+ * The picture for a row of a board: the kart in the look it was raced in, or in its stock look
+ * when the record carries none (an older record, a kart never dressed). Every row then has one,
+ * the same size (CGQA-71: rows with a picture were taller than rows without, and their kart
+ * names were cut). Cached like a look: the stock pictures are one per racer, made once.
+ */
+export function getRowThumbnail(characterId: string, packed: string | undefined, character: CharacterDef | undefined): string | undefined {
+  if (!character) return undefined;
+  if (packed) return getLookThumbnail(characterId, packed, character);
+  const key = `${characterId}|`;
+  const hit = lookCache.get(key);
+  if (hit !== undefined) return hit || undefined;
+  let url = '';
+  try {
+    url = renderKart(character, undefined, LOOK_W, LOOK_H, false);
+  } catch (err) {
+    console.warn('[thumbs] stock thumbnail failed:', err);
+  }
+  lookCache.set(key, url);
+  return url || undefined;
+}
+
 function renderLook(character: CharacterDef, packed: string): string {
   return renderKart(character, packed, LOOK_W, LOOK_H, false);
 }

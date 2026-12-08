@@ -5,8 +5,9 @@
 //
 // CrazyGames asks that text be legible at 907x510 and 821x462 (desktop iframe) and 800x450
 // (mobile), at a device pixel ratio of 1. This walks the grid, the coach, the race HUD, the
-// results screen, the lobby, check-in, missions, the garage, settings, the racer and circuit
-// pickers, and lists every text node drawn smaller than `min` CSS pixels, anything cut off with
+// results screen, the lobby, check-in, missions, the daily challenge, the garage and its pass
+// sheet, settings, the racer and circuit pickers and a cup's sheet, and lists every text node
+// drawn smaller than `min` CSS pixels, anything cut off with
 // an ellipsis, and anything outside the window. An AI drives the one race it needs (dev server
 // only: it uses the `__tkr` hook). About three minutes.
 //
@@ -128,12 +129,27 @@ await look('08-lobby');
 await click('.missions-toggle');
 await look('09-missions');
 await click('.missions-panel .actions button', 'last');
+// The daily challenge: its kart row, the start button, the board.
+if (await click('.daily-toggle')) {
+  await sleep(1200);
+  await click('.daily-kart:not([disabled])');
+  await look('09b-daily');
+  await page.keyboard.press('Escape');
+  await sleep(300);
+}
 if (await click('.garage-toggle')) {
   await sleep(1000);
   const tabs = await page.evaluate(() => document.querySelectorAll('.garage-tab').length);
   for (let i = 0; i < tabs; i++) {
     await click('.garage-tab', i);
     await look(`10-garage-${i}`);
+  }
+  // The garage pass sheet (the Verse8 edition only: elsewhere the button is not there).
+  if (await click('.garage-unlock')) {
+    await sleep(600);
+    await look('10z-pass');
+    await page.keyboard.press('Escape');
+    await sleep(300);
   }
   await click('.garage-close');
   await sleep(300);
@@ -154,6 +170,13 @@ await page.evaluate(() => document.querySelector('.char-card:not(.locked)')?.cli
 await click('.panel-chars .next-btn');
 await sleep(900);
 await look('14-circuits');
+// A Grand Prix chip opens what the cup is, before it starts.
+if (await click('.cup-chip', 0)) {
+  await sleep(700);
+  await look('15-cup-sheet');
+  await page.keyboard.press('Escape');
+  await sleep(300);
+}
 
 const list = (m) => [...m.entries()].map(([cls, what]) => `${cls}  ${what}`);
 writeFileSync(`${OUT}/${tag}.json`, JSON.stringify({ small: list(found.small), clipped: list(found.clipped), off: list(found.off), resultsScroll: scroll }, null, 1));

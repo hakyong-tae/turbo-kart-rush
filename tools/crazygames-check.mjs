@@ -190,12 +190,11 @@ if (await click('.garage-toggle')) {
 await click('.single-toggle');
 await sleep(700);
 await read('racers');
-// A premium kart: the sheet that offers it.
-await page.evaluate(() => {
-  const card = document.querySelector('.char-card.locked');
-  card?.click();
-  card?.click();
-});
+// A premium kart: the sheet that offers it. A click picks the kart, NEXT tries to go on with it
+// (a second click on a picked card no longer goes on by itself, CGQA-72).
+await page.evaluate(() => document.querySelector('.char-card.locked')?.click());
+await sleep(200);
+await click('.panel-chars .next-btn');
 await sleep(500);
 await read('locked-kart-sheet');
 const sheet = await page.evaluate(() => [...document.querySelectorAll('.lock-panel .btn')].filter((b) => b.offsetParent !== null).length);
