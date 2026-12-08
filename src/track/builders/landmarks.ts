@@ -21,24 +21,36 @@ interface Spot {
 
 /**
  * Find a clear spot beside the track near parameter t on the given side: walk outward from the
- * wall line until the whole footprint (radius) clears every part of the track.
+ * wall line until the whole footprint (radius) clears every part of the track. Where that side
+ * never clears — the course folds back on itself there — try the other side, then points a
+ * little further along the lap. Giving up used to hand back the last point tried, which could
+ * sit on another stretch of road (CGQA-76); now the clearest point found is the fallback.
  */
 function findSpot(ctx: BuildContext, t: number, side: number, minClear: number, footprint: number): Spot {
   const { cl, field } = ctx;
-  const i = Math.floor(wrap01(t) * cl.n) % cl.n;
   const need = cl.maxWallHalfWidth + footprint + 4;
-  let lat = cl.whw[i] + minClear + footprint;
-  let x = 0;
-  let z = 0;
-  for (let k = 0; k < 40; k++) {
-    x = cl.px[i] + cl.bx[i] * side * lat;
-    z = cl.pz[i] + cl.bz[i] * side * lat;
-    if (field.distanceToTrack(x, z) >= need) break;
-    lat += 4;
+  let best: { i: number; x: number; z: number; d: number } | null = null;
+  for (const dt of [0, 0.015, -0.015, 0.03, -0.03, 0.05, -0.05]) {
+    const i = Math.floor(wrap01(t + dt) * cl.n) % cl.n;
+    for (const sd of [side, -side]) {
+      let lat = cl.whw[i] + minClear + footprint;
+      for (let k = 0; k < 40; k++) {
+        const x = cl.px[i] + cl.bx[i] * sd * lat;
+        const z = cl.pz[i] + cl.bz[i] * sd * lat;
+        const d = field.distanceToTrack(x, z);
+        if (!best || d > best.d) best = { i, x, z, d };
+        if (d >= need) return spotAt(ctx, i, x, z);
+        lat += 4;
+      }
+    }
   }
-  const dx = cl.px[i] - x;
-  const dz = cl.pz[i] - z;
-  return { x, y: field.heightAt(x, z), z, facing: headingFromDir(dx, dz) };
+  return spotAt(ctx, best!.i, best!.x, best!.z);
+}
+
+function spotAt(ctx: BuildContext, i: number, x: number, z: number): Spot {
+  const dx = ctx.cl.px[i] - x;
+  const dz = ctx.cl.pz[i] - z;
+  return { x, y: ctx.field.heightAt(x, z), z, facing: headingFromDir(dx, dz) };
 }
 
 function placeAt(mesh: THREE.Object3D, spot: Spot, yaw = spot.facing, sink = 0.3): void {
@@ -228,11 +240,15 @@ function addMesas(ctx: BuildContext, group: THREE.Group): void {
     skirt.translate(spot.x, spot.y + 0.2, spot.z);
     parts.push({ geo: skirt, color: 0x9a5a38 });
   };
-  const s1 = findSpot(ctx, 0.155, -1, 34, 26);
+  // The footprint a mesa really covers, not its nominal radius: each layer's base is 1.12× its
+  // radius and the noise stretches it to 1.18× that, and the talus skirt reaches 1.35× the base.
+  // Placing by the nominal radius let the rock reach the road (CGQA-76: across it on Canyon Rally).
+  const reach = (baseR: number): number => Math.max(baseR * 1.12 * 1.18, baseR * 1.35);
+  const s1 = findSpot(ctx, 0.155, -1, 34, reach(26));
   mesaAt(s1, 26, [{ r: 26, h: 9 }, { r: 22, h: 7 }, { r: 19, h: 8 }, { r: 12, h: 5 }], 1);
-  const s2 = findSpot(ctx, 0.83, 1, 30, 22);
+  const s2 = findSpot(ctx, 0.83, 1, 30, reach(22));
   mesaAt(s2, 22, [{ r: 22, h: 8 }, { r: 17, h: 10 }, { r: 15, h: 6 }], 3);
-  const s3 = findSpot(ctx, 0.62, 1, 46, 16);
+  const s3 = findSpot(ctx, 0.62, 1, 46, reach(16));
   mesaAt(s3, 16, [{ r: 16, h: 12 }, { r: 9, h: 9 }, { r: 6, h: 7 }], 5);
   const mesh = staticMesh(ctx, mergeParts(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'mesas');
   group.add(mesh);

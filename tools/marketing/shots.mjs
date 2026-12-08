@@ -94,8 +94,11 @@ async function runProfile(id, P) {
     const page = await openGame(browser, P.view);
     await page.evaluate(() => document.querySelector('.garage-toggle').click());
     await sleep(1200);
-    // Local dev build: "차고 해금 · 100 VX" opens the in-memory mock checkout (no real purchase).
+    // Local dev build: "차고 패스 · 100 VX" shows what the pass holds; its buy button opens the
+    // in-memory mock checkout (no real purchase).
     await page.evaluate(() => document.querySelector('.garage-unlock')?.click());
+    await sleep(500);
+    await page.evaluate(() => document.querySelector('.pass-sheet .pass-buy')?.click());
     await sleep(600);
     await page.evaluate(() => document.querySelector('[data-mock="buy"]')?.click());
     await sleep(900);

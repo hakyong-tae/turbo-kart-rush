@@ -277,8 +277,13 @@ describe('server.js', () => {
       const { raceId } = await me.beginRace('sunny_circuit', 'zippy', 'normal', 'solo');
       vi.setSystemTime(Date.now() + 100000);
       expect((await me.finishRace('not-the-ticket', { place: 1, timeMs: 90000 })).reason).toBe('no-race');
-      expect((await me.finishRace(raceId, { place: 1, timeMs: 90000 })).ok).toBe(true);
-      expect(await me.finishRace(raceId, { place: 1, timeMs: 90000 })).toMatchObject({ ok: false, reason: 'no-race', coins: 60 });
+      const paid = await me.finishRace(raceId, { place: 1, timeMs: 90000 });
+      expect(paid.ok).toBe(true);
+      // The same finish again (its answer lost with the connection, CGQA-78): answered as it was,
+      // paid nothing more.
+      const again = await me.finishRace(raceId, { place: 1, timeMs: 90000 });
+      expect(again).toMatchObject({ ok: true, replay: true, raceId, coins: 60, earned: paid.earned, xp: paid.xp });
+      expect((await me.getMyEntitlements()).coins).toBe(60);
       await expect(me.beginRace('nowhere', 'zippy', 'normal', 'solo')).rejects.toThrow();
       await expect(me.beginRace('sunny_circuit', 'zippy', 'impossible', 'solo')).rejects.toThrow();
     });
@@ -515,7 +520,9 @@ describe('server.js', () => {
       expect(first.doublesLeft).toBe(5);
       const before = (await me.getMyEntitlements()).coins;
       expect(await me.doubleRaceCoins(first.raceId)).toEqual({ ok: true, coins: before + 60, added: 60, doublesLeft: 4 });
-      expect(await me.doubleRaceCoins(first.raceId)).toMatchObject({ ok: false, reason: 'done', added: 0 });
+      // Asked again (the answer to the first lost, CGQA-78): answered as it was, paid nothing more.
+      expect(await me.doubleRaceCoins(first.raceId)).toMatchObject({ ok: true, replay: true, coins: before + 60, added: 60 });
+      expect((await me.getMyEntitlements()).coins).toBe(before + 60);
       expect((await me.doubleRaceCoins('some-other-race')).reason).toBe('no-race');
       for (let i = 0; i < 4; i++) expect((await me.doubleRaceCoins((await race(me, 8)).raceId)).ok).toBe(true);
       const sixth = await race(me, 1);
@@ -725,6 +732,91 @@ describe('server.js', () => {
       await passG.updateUserState('0xAAAA1111', { premium: true, lad: { all: false, day: '2026-11-21', r: 0, f: 0, p: 0, w: 0, d: 0 } });
       const pass = loadServer(passG, { account: '0xAAAA1111' });
       expect((await race(pass, 1)).unlocked).toEqual([]);
+    });
+
+    describe('a mission on a circuit the account has not opened (CGQA-74)', () => {
+      const OPEN4 = ['sunny_circuit', 'windmill_way', 'tidal_run', 'coral_coast'];
+      // An account past its first day that has not finished a race: four circuits open.
+      const fresh = (extra: Row = {}) => ({ lad: { all: false, day: '2026-11-01', r: 0, f: 0, p: 0, w: 0, d: 0 }, ...extra });
+      const loadAs = async (state: Row) => {
+        const own = fakeGlobal();
+        await own.updateUserState('0xAAAA1111', state);
+        return { g: own, srv: loadServer(own, { account: '0xAAAA1111' }) };
+      };
+      const days = Array.from({ length: 400 }, (_, d) => Date.UTC(2026, 10, 1) + d * 86400000);
+
+      it('picks the day\'s circuit only from those the account has opened', async () => {
+        const server = (await loadAs(fresh())).srv;
+        let seen = 0;
+        let swapped = 0;
+        for (const at of days) {
+          vi.setSystemTime(at + 36e5);
+          const keys: string[] = (await server.getMyEntitlements()).missions.list.map((m: Row) => m.key);
+          const track = keys.find((k) => k.startsWith('track:'));
+          if (!track) continue;
+          seen++;
+          expect(OPEN4).toContain(track.slice(6));
+          // The day's own circuit is kept wherever the account can race it.
+          const day = new Date(at).toISOString().slice(0, 10);
+          const everyone = (new Function('$global', '$sender', '$room', `${serverSource}\nreturn missionsFor;`)({}, {}, {}) as (d: string) => string[])(day);
+          const theirs = everyone.find((k) => k.startsWith('track:'))!;
+          if (OPEN4.includes(theirs.slice(6))) expect(track).toBe(theirs);
+          else swapped++;
+        }
+        expect(seen).toBeGreaterThan(10);
+        expect(swapped).toBeGreaterThan(0);
+      });
+
+      it('an account with every circuit open gets the same missions as before', async () => {
+        const server = (await loadAs(VETERAN)).srv;
+        const everyone = new Function('$global', '$sender', '$room', `${serverSource}\nreturn missionsFor;`)({}, {}, {}) as (d: string) => string[];
+        for (const at of days.slice(0, 60)) {
+          vi.setSystemTime(at + 36e5);
+          const keys = (await server.getMyEntitlements()).missions.list.map((m: Row) => m.key);
+          expect(keys).toEqual(everyone(new Date(at).toISOString().slice(0, 10)));
+        }
+      });
+
+      it('a set already stored for today is never re-picked, a shut circuit included', async () => {
+        const stored = { day: '2026-11-20', ids: ['track:stunt_park', 'drift', 'win'], p: [0, 0, 0], done: [false, false, false], bonus: false };
+        const server = (await loadAs(fresh({ mis: stored }))).srv;
+        expect((await server.getMyEntitlements()).missions.list.map((m: Row) => m.key)).toEqual(['track:stunt_park', 'drift', 'win']);
+      });
+
+      it('a swap into the circuit mission also picks an open circuit', async () => {
+        const stored = { day: '2026-11-20', ids: ['start', 'drift', 'win'], p: [0, 0, 0], done: [false, false, false], bonus: false };
+        for (const at of days.slice(0, 40)) {
+          const day = new Date(at).toISOString().slice(0, 10);
+          vi.setSystemTime(at + 36e5);
+          const server = (await loadAs(fresh({ mis: { ...stored, day } }))).srv;
+          const out = await server.swapMission(0);
+          expect(out.ok).toBe(true);
+          expect(out.missions.list[0].key).toMatch(/^track:/);
+          expect(OPEN4).toContain(out.missions.list[0].key.slice(6));
+        }
+      });
+
+      it('the circuit picked stays the day\'s until a race stores it, whatever the account opens', async () => {
+        vi.setSystemTime(Date.parse('2026-11-20T10:00:00Z'));
+        let at = Date.parse('2026-11-20T10:00:00Z');
+        // A day whose easy mission is the circuit one.
+        let server: any;
+        let keys: string[] = [];
+        for (const d of days) {
+          vi.setSystemTime(d + 36e5);
+          server = (await loadAs(fresh())).srv;
+          keys = (await server.getMyEntitlements()).missions.list.map((m: Row) => m.key);
+          at = d + 36e5;
+          if (keys[0].startsWith('track:')) break;
+        }
+        expect(keys[0]).toMatch(/^track:/);
+        const { raceId } = await server.beginRace('sunny_circuit', 'zippy', 'normal', 'solo');
+        vi.setSystemTime(at + 98000);
+        const done = await server.finishRace(raceId, { place: 4, retired: false, timeMs: 90000 });
+        // That finish opened a fifth circuit; the mission stored with it is the one shown before.
+        expect(done.ladder.tracks).toBe(5);
+        expect((await server.getMyEntitlements()).missions.list[0].key).toBe(keys[0]);
+      });
     });
   });
 

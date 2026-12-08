@@ -223,6 +223,7 @@ export class Kart implements IKart {
       magnetTargetId: -1,
       magnetTimer: 0,
       startCharge: 0,
+      onGrid: false,
       trickTimer: 0,
       overdriveTimer: 0,
       lap: 0,
@@ -297,9 +298,10 @@ export class Kart implements IKart {
       s.speed = 0;
       this.lateralVel = 0;
       this.slip = 0;
-      this.frozenThrottleTime = this.input.throttle > 0.5 ? this.frozenThrottleTime + dt : 0;
+      // Only the start grid charges a launch. Held for a respawn, the throttle does nothing.
+      this.frozenThrottleTime = s.onGrid && this.input.throttle > 0.5 ? this.frozenThrottleTime + dt : 0;
       s.startCharge = this.frozenThrottleTime;
-      if (!this.overchargeEmitted && this.frozenThrottleTime >= B.race.startSpinoutHold) {
+      if (s.onGrid && !this.overchargeEmitted && this.frozenThrottleTime >= B.race.startSpinoutHold) {
         this.overchargeEmitted = true;
         events.emit('kart:startOvercharge', { kartId: s.id });
       }
@@ -600,10 +602,11 @@ export class Kart implements IKart {
     if (impulse.y > 0.5 && !s.isAirborne) this.freeY = s.position.y + 0.01;
   }
 
-  setFrozen(frozen: boolean): void {
+  setFrozen(frozen: boolean, onGrid = true): void {
     const s = this.state;
     // The launch boost / stall is decided by RaceManager.go() from the charge it tracked.
     s.isFrozen = frozen;
+    s.onGrid = frozen && onGrid;
     if (frozen) {
       if (s.isDrifting) this.endDrift(false);
       s.speed = 0;
@@ -1277,12 +1280,21 @@ export class Kart implements IKart {
       // kart that should not be pushed takes none of the separation or the impulse, and the other
       // one takes all of it. A star kart is immovable, and so is a full-size kart against one the
       // lightning shrank — running over something that small must not cost you anything.
+      // The star outranks the size rule: a kart that is shrunk *and* under a star is still the
+      // immovable one. Letting both rules apply made each side immovable, and 0 / 0 put both karts
+      // at NaN — white screen, a sound error every frame (CGQA-77).
       const aStar = s.isInvincible && !o.isInvincible;
       const bStar = o.isInvincible && !s.isInvincible;
-      const aBig = o.isShrunk && !s.isShrunk;
-      const bBig = s.isShrunk && !o.isShrunk;
-      const invA = aStar || aBig ? 0 : invA0;
-      const invB = bStar || bBig ? 0 : 1 / wB;
+      const starDecides = aStar || bStar;
+      const aBig = !starDecides && o.isShrunk && !s.isShrunk;
+      const bBig = !starDecides && s.isShrunk && !o.isShrunk;
+      let invA = aStar || aBig ? 0 : invA0;
+      let invB = bStar || bBig ? 0 : 1 / wB;
+      if (invA + invB <= 0) {
+        // Never reached by the rules above; if a later one makes both sides immovable, push both.
+        invA = invA0;
+        invB = 1 / wB;
+      }
       const invSum = invA + invB;
 
       // Positional separation weighted by inverse weight: heavy shoves light.

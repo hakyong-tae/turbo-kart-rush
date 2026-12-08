@@ -476,8 +476,14 @@ export interface KartState {
   starTimer: number;
   isShrunk: boolean;
   shrinkTimer: number;
-  /** True while frozen on the grid before GO. */
+  /** True while frozen: on the grid before GO, and while a respawn holds the kart. */
   isFrozen: boolean;
+  /**
+   * True only while frozen on the start grid. The throttle charges a rocket start (gauge, puffs,
+   * revs, the stall) there and nowhere else: a respawn freezes the kart too, and used to show all
+   * of it to a player who kept the throttle down (CGQA-75).
+   */
+  onGrid: boolean;
   /** Contract addition (gameplay-2): slipstream — charge 0..1 built up while tucked behind another kart. */
   draftCharge: number;
   /** True once the slipstream charge is full (top speed bonus applies). */
@@ -566,7 +572,8 @@ export interface IKart {
   applyCosmetics?(cos: import('./cosmetics').KartCosmetics): void;
   applyShrink(duration: number): void;
   applyImpulse(impulse: THREE.Vector3): void;
-  setFrozen(frozen: boolean): void;
+  /** `onGrid` false: held for a respawn, where the throttle charges nothing. Default true. */
+  setFrozen(frozen: boolean, onGrid?: boolean): void;
   /** Teleport to a pose and zero velocity (respawn / grid placement). */
   resetTo(position: THREE.Vector3, quaternion: THREE.Quaternion): void;
   /**

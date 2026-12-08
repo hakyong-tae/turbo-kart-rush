@@ -5,11 +5,12 @@
  * this panel is a notice board: read it, go race. The one action is trading a mission away after
  * a rewarded ad, once a day.
  */
-import { formatCoins } from '../core/economy';
+import { finishesToOpen, formatCoins, parseMissionKey } from '../core/economy';
 import { t } from '../core/i18n';
 import { PLATFORM } from '../core/platform';
 import type { InputState } from '../core/types';
-import { getMissions, onEntitlementsChange, refreshEntitlements } from '../verse8/entitlements';
+import { getLadder, getMissions, onEntitlementsChange, openTrackCount, refreshEntitlements } from '../verse8/entitlements';
+import { TRACKS_BY_DIFFICULTY } from '../track/tracks';
 import type { MissionView } from '../verse8/server';
 import { button, el } from './dom';
 import { icon } from './icons';
@@ -123,6 +124,14 @@ export class MissionPanel {
     const top = el('div', 'mission-top', undefined, card);
     el('span', 'chip mission-tier', t(TIER_LABEL[m.tier] ?? 'diff.normal'), top);
     el('span', 'mission-title', missionTitle(m.key, this.trackName), top);
+    // A circuit mission on a circuit this account has not opened yet: say so, and what opens it.
+    // The server no longer deals one (CGQA-74), but a day already dealt keeps its missions.
+    const shut = m.done ? null : shutCircuit(m.key);
+    if (shut) {
+      const note = el('div', 'mission-lock', undefined, card);
+      note.appendChild(icon('lock'));
+      el('span', '', t('track.locked', { n: shut.need, i: Math.min(shut.need, getLadder()?.finishes ?? 0) }), note);
+    }
     const bottom = el('div', 'mission-bottom', undefined, card);
     const bar = el('div', 'mission-bar', undefined, bottom);
     const fill = el('i', '', undefined, bar);
@@ -152,4 +161,13 @@ export class MissionPanel {
       if (this.visible) this.render();
     }
   }
+}
+
+/** For `track:<id>` on a circuit still shut for this account: how many finished races open it. */
+function shutCircuit(key: string): { need: number } | null {
+  const parsed = parseMissionKey(key);
+  if (!parsed || parsed.def.id !== 'track') return null;
+  const index = TRACKS_BY_DIFFICULTY.findIndex((tr) => tr.id === parsed.param);
+  if (index < 0 || index < openTrackCount(TRACKS_BY_DIFFICULTY.length)) return null;
+  return { need: finishesToOpen(index) };
 }

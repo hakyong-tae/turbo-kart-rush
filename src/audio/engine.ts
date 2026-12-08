@@ -547,7 +547,8 @@ export class EngineVoice {
       this.limiterPhase += dt * 26;
       target = LIMITER_RPM + 0.02 * Math.sin(this.limiterPhase * Math.PI * 2);
     }
-    if (state.isFrozen) {
+    // Revving against the brakes is the start grid's; a respawn hold idles (CGQA-75).
+    if (state.isFrozen && state.onGrid) {
       const rev = clamp01(throttle) * (0.45 + 0.5 * clamp01(state.startCharge / 2.6));
       target = IDLE_RPM + rev;
       if (state.startCharge > 2.2) {

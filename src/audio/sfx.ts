@@ -218,7 +218,8 @@ export class SfxBank {
     const dy = pos.y - L.pos.y;
     const dz = pos.z - L.pos.z;
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (d > max) return null;
+    // A position that is not a number makes no sound rather than throwing out of an event handler.
+    if (!(d <= max)) return null;
     const att = d <= ref ? 1 : ref / (ref + (d - ref));
     const pan = d > 0.01 ? ((dx * L.right.x + dy * L.right.y + dz * L.right.z) / d) * 0.75 : 0;
     const g = ctx.createGain();
