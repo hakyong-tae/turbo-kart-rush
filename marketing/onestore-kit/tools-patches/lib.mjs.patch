@@ -1,0 +1,24 @@
+--- /private/tmp/claude-501/-Users-hytae-Downloads--claude-worktrees-verse8-mcp-local-setup-0b1e55/b8580d81-7016-40b0-ab5a-4bc83366d7fe/scratchpad/lib.orig.mjs	2026-11-23 17:10:12
++++ tools/marketing/lib.mjs	2026-11-23 17:04:59
+@@ -75,6 +75,11 @@
+     try {
+       localStorage.setItem('tkr.lang', l);
+       localStorage.setItem('tkr.nudged', '1');
++      // A returning player's save: the lobby opens (a new save goes straight into a first race),
++      // every circuit is open, the coach is done, and results screens stay put.
++      if (!localStorage.getItem('tkr.local.user')) localStorage.setItem('tkr.local.user', JSON.stringify({ coins: 300, xp: 120 }));
++      for (const k of ['tkr.firstRace', 'tkr.coach', 'tkr.seenControls']) localStorage.setItem(k, '1');
++      localStorage.setItem('tkr.autoNext', '0');
+     } catch {}
+   }, lang);
+   const page = await ctx.newPage();
+@@ -82,6 +87,9 @@
+   await page.goto(`${BASE}/?lang=${lang}${query}`, { waitUntil: 'load', timeout: 90000 });
+   await page.waitForFunction(() => window.__turboKartRush && document.querySelector('.panel-title-screen'), null, { timeout: 60000 });
+   await sleep(1200);
++  // The daily check-in opens over the lobby on a day's first visit: close it.
++  await page.evaluate(() => document.querySelector('.attendance-close')?.click());
++  await sleep(500);
+   await hideChrome(page);
+   return page;
+ }

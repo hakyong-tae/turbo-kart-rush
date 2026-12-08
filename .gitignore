@@ -28,3 +28,7 @@ marketing/crazygames/preview_*.mp4
 
 # ONE store kit scratch (candidate frames, key-art frames, logo cut-out)
 marketing/onestore-kit/_work/
+
+# ONE store / Verse8 videos (8–9 MB each): attached to the GitHub release marketing-2026-11-23 instead
+marketing/onestore-kit/*.mp4
+marketing/verse8/*.mp4
